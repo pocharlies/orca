@@ -246,11 +246,12 @@ export function useHostLinearConnection(hostScope: SettingsHostScope): HostLinea
       const latest = beginLinearHostChange(hostKey)
       try {
         const result = await linearConnectForTarget(target, apiKey, admission.pin)
-        if (result.ok && latest()) {
+        if (latest() && result.ok) {
           announceLinearAccessChange(hostKey, target, { added: result })
         }
         return result
       } catch (error) {
+        latest()
         return { ok: false, error: errorMessage(error) }
       }
     },
@@ -278,6 +279,7 @@ export function useHostLinearConnection(hostScope: SettingsHostScope): HostLinea
         }
         return result
       } catch (error) {
+        latest()
         return { ok: false, error: errorMessage(error) }
       }
     },
@@ -286,8 +288,8 @@ export function useHostLinearConnection(hostScope: SettingsHostScope): HostLinea
       if (typeof admission === 'string') {
         throw new Error(refusalFor(admission))
       }
-      beginLinearHostChange(hostKey)
-      await linearDisconnectForTarget(target, workspaceId, admission.pin)
+      const latest = beginLinearHostChange(hostKey)
+      await linearDisconnectForTarget(target, workspaceId, admission.pin).finally(latest)
       announceLinearAccessChange(hostKey, target, { removedWorkspaceId: workspaceId })
     }
   }

@@ -73,10 +73,17 @@ export function announceLinearAccessChange(
 // whose reply arrives after a later disconnect must not put the workspace back.
 const latestChangeByHost = new Map<string, number>()
 
+/** `latest()` is asked once, when the change settles; the host's entry goes with its last change. */
 export function beginLinearHostChange(hostKey: string): () => boolean {
   const started = (latestChangeByHost.get(hostKey) ?? 0) + 1
   latestChangeByHost.set(hostKey, started)
-  return () => latestChangeByHost.get(hostKey) === started
+  return () => {
+    const latest = latestChangeByHost.get(hostKey) === started
+    if (latest) {
+      latestChangeByHost.delete(hostKey)
+    }
+    return latest
+  }
 }
 
 export type WriteAdmission = { pin?: LinearHostWritePin } | 'unsupported' | 'unreachable'
