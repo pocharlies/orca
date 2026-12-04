@@ -35,6 +35,7 @@ import {
   accessChangeListeners,
   admitLinearWrite,
   announceLinearAccessChange,
+  beginLinearHostChange,
   type AccessChange
 } from './linear-host-access-changes'
 
@@ -242,9 +243,10 @@ export function useHostLinearConnection(hostScope: SettingsHostScope): HostLinea
       if (typeof admission === 'string') {
         return { ok: false, error: refusalFor(admission) }
       }
+      const latest = beginLinearHostChange(hostKey)
       try {
         const result = await linearConnectForTarget(target, apiKey, admission.pin)
-        if (result.ok) {
+        if (result.ok && latest()) {
           announceLinearAccessChange(hostKey, target, { added: result })
         }
         return result
@@ -258,8 +260,12 @@ export function useHostLinearConnection(hostScope: SettingsHostScope): HostLinea
       if (typeof admission === 'string') {
         return { ok: false, error: refusalFor(admission) }
       }
+      const latest = beginLinearHostChange(hostKey)
       try {
         const result = await linearTestConnectionForTarget(target, workspaceId, admission.pin)
+        if (!latest()) {
+          return result
+        }
         // A passing test can re-file the key under another workspace; a key the provider refuses
         // is dropped. Other failures change nothing on the host.
         if (result.ok) {
@@ -280,6 +286,7 @@ export function useHostLinearConnection(hostScope: SettingsHostScope): HostLinea
       if (typeof admission === 'string') {
         throw new Error(refusalFor(admission))
       }
+      beginLinearHostChange(hostKey)
       await linearDisconnectForTarget(target, workspaceId, admission.pin)
       announceLinearAccessChange(hostKey, target, { removedWorkspaceId: workspaceId })
     }

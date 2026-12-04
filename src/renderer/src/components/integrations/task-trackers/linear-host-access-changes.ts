@@ -69,6 +69,16 @@ export function announceLinearAccessChange(
   }
 }
 
+// As in the store's own actions, only the change started last on a host applies its answer: a test
+// whose reply arrives after a later disconnect must not put the workspace back.
+const latestChangeByHost = new Map<string, number>()
+
+export function beginLinearHostChange(hostKey: string): () => boolean {
+  const started = (latestChangeByHost.get(hostKey) ?? 0) + 1
+  latestChangeByHost.set(hostKey, started)
+  return () => latestChangeByHost.get(hostKey) === started
+}
+
 export type WriteAdmission = { pin?: LinearHostWritePin } | 'unsupported' | 'unreachable'
 
 /** Checked right before each change or test against what the card last learned from the host
