@@ -2,8 +2,7 @@ type ListedModel = { id: string; resolvedModel?: string | null; isDefault?: bool
 
 const VERSIONED_MODEL_ID = /^([a-z]+)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*))?$/
 const CLAUDE_ALIAS_ID = /^([a-z]+)(\[1m\])?$/
-const CLAUDE_VERSIONED_ID = /^claude-([a-z]+)-\d[\d-]*(\[1m\])?$/
-const CLAUDE_FAMILY_VERSION_ID = /^claude-([a-z]+)-(\d[\d-]*)(?:\[1m\])?$/
+const CLAUDE_VERSIONED_ID = /^claude-([a-z]+)-(\d[\d-]*)(\[1m\])?$/
 
 type VersionedModelId = { prefix: string; version: number[]; family: string }
 
@@ -84,7 +83,7 @@ function coveredClaudeAliases(models: readonly ListedModel[]): (model: ListedMod
 
 function claudeVersionedFamily(id: string): string | null {
   const versioned = CLAUDE_VERSIONED_ID.exec(id)
-  return versioned ? `${versioned[1]}${versioned[2] ?? ''}` : null
+  return versioned ? `${versioned[1]}${versioned[3] ?? ''}` : null
 }
 
 // Superseded versioned Claude ids: only the highest version of each family stays listed
@@ -96,7 +95,7 @@ function supersededClaudeModels(
   const parsed = new Map<string, { family: string; version: number[] }>()
   const newestInFamily = new Map<string, number[]>()
   for (const { id } of models) {
-    const match = CLAUDE_FAMILY_VERSION_ID.exec(id)
+    const match = CLAUDE_VERSIONED_ID.exec(id)
     if (!match) {
       continue
     }
