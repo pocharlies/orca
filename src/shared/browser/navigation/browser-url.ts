@@ -1,20 +1,22 @@
-import '../../orca-profiles/constants'
 import { ORCA_BROWSER_BLANK_URL } from '../browser-blank-page'
 import { kagiQueryWithoutToken } from './kagi-token-query'
 import { browserFilePathToUrl, isAbsoluteFilesystemPathInput } from './browser-file-path-url'
-import { isHttpDefaultLocalHostname } from './http-default-local-host'
+import { isHttpDefaultLocalHostname, isHttpDefaultLocalIpv6 } from './http-default-local-host'
 import { isSearchableUnknownSchemeInput } from './unknown-scheme-search'
 import { isCanonicalIpv4Loopback } from '../../network/loopback-address'
 import { encodeWellFormedURIComponent } from '../../text/well-formed-uri-component'
 
 const LOCAL_ADDRESS_PATTERN =
-  /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[[0-9a-f:]+\])(?::\d+)?(?:[/?#].*)?$/i
+  /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[[0-9a-f:.]+\])(?::\d+)?(?:[/?#].*)?$/i
 
 // Treat dotted domain-like inputs as navigation; bare prose such as react hooks remains search.
 const LOOKS_LIKE_URL_PATTERN = /^[^\s]+\.[a-z]{2,}(\/.*)?$/i
 // Single-label internal hosts with an explicit path, query, or fragment (e.g. intranet/docs?token=x, go/design) must navigate rather than leak to search; a bare `?` or `#` (why?, c#) stays a search.
 const SINGLE_LABEL_HOST_URL_PATTERN =
   /^(?=[a-z0-9-]{0,62}[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/.*|\?[^\s]+|#[^\s]+)$/i
+
+// Bare 2-3 part numbers (2.5, 1.2.3) are queries as in Chrome, not IPv4 shorthand (2.0.0.5); 127.x loopback shorthand still navigates.
+const SHORT_DOTTED_NUMBER_PATTERN = /^(?!127\.)\d+\.\d+(?:\.\d+)?$/
 
 export { isAbsoluteFilesystemPathInput }
 
@@ -46,7 +48,12 @@ export function classifySchemeLessLocalDevAddress(rawInput: string): URL | null 
     return null
   }
   try {
-    return new URL(`http://${trimmed}`)
+    const url = new URL(`http://${trimmed}`)
+    // Public IPv6 literals and explicit port 443 need https like IPv4; only loopback and private ranges default to http.
+    return url.hostname.startsWith('[') &&
+      (url.port === '443' || !isHttpDefaultLocalIpv6(url.hostname))
+      ? new URL(`https://${trimmed}`)
+      : url
   } catch {
     return null
   }
@@ -172,7 +179,13 @@ export function normalizeKagiSessionLink(rawLink: string): string | null {
 }
 
 export function redactKagiSessionToken(rawUrl: string): string {
-  if (!rawUrl.includes('?')) {
+  const queryIndex = rawUrl.indexOf('?')
+  if (queryIndex === -1) {
+    return rawUrl
+  }
+  // Fast-path only plain ASCII prefixes that cannot normalize to kagi.com via percent-decoding or IDNA.
+  const prefix = rawUrl.slice(0, queryIndex)
+  if (!/[%\t\r\n\u0080-\uffff]/.test(prefix) && !/kagi\.com/i.test(prefix)) {
     return rawUrl
   }
   try {
@@ -229,6 +242,7 @@ export function buildSearchUrl(
 export function looksLikeSearchQuery(input: string): boolean {
   return (
     input.includes(' ') ||
+    SHORT_DOTTED_NUMBER_PATTERN.test(input) ||
     (!LOOKS_LIKE_URL_PATTERN.test(input) &&
       !SINGLE_LABEL_HOST_URL_PATTERN.test(input) &&
       !input.includes('.') &&

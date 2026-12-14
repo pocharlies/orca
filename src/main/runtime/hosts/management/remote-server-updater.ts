@@ -2,7 +2,8 @@ import type {
   RemoteServerUpdateInstallMode,
   RemoteServerUpdateInstallOptions,
   RemoteServerUpdateInstallResult,
-  RemoteServerUpdaterSnapshot
+  RemoteServerUpdaterSnapshot,
+  RemoteServerUpdateSupport
 } from '../../../../shared/remote-runtime/host-catalog/remote-server-update'
 import type { UpdateCheckOptions } from '../../../../shared/updater/update-status-types'
 
@@ -19,9 +20,14 @@ type RemoteServerUpdaterAdapter = {
     runtimeId: string,
     options?: RemoteServerUpdateInstallOptions
   ) => MaybePromise<RemoteServerUpdateInstallResult>
+  /** Stops admitting operations, cancels the one in flight and resolves once its work has settled. */
+  close?: () => Promise<void>
 }
 
 let configuredInstallMode: RemoteServerUpdateInstallMode = 'unsupported-headless-serve'
+let unavailableReason: Exclude<RemoteServerUpdateSupport['reason'], 'available'> =
+  'updater-unavailable'
+let unavailableManualOnly = false
 
 const unavailableSnapshot = (runtimeId: string): RemoteServerUpdaterSnapshot => ({
   appVersion: process.env.ORCA_APP_VERSION ?? '0.0.0-dev',
@@ -29,7 +35,8 @@ const unavailableSnapshot = (runtimeId: string): RemoteServerUpdaterSnapshot => 
   support: {
     installMode: configuredInstallMode,
     automatic: false,
-    reason: 'updater-unavailable'
+    reason: unavailableReason,
+    ...(unavailableManualOnly ? { manualOnly: true as const } : {})
   },
   status: { state: 'idle' }
 })
@@ -49,6 +56,14 @@ let adapter: RemoteServerUpdaterAdapter = {
   }
 }
 
+export function setRemoteServerUpdaterUnavailable(
+  reason: Exclude<RemoteServerUpdateSupport['reason'], 'available'>,
+  options?: { manualOnly?: true }
+): void {
+  unavailableReason = reason
+  unavailableManualOnly = options?.manualOnly === true
+}
+
 export function configureRemoteServerUpdater(
   next: RemoteServerUpdaterAdapter,
   installMode: RemoteServerUpdateInstallMode,
@@ -57,6 +72,11 @@ export function configureRemoteServerUpdater(
   adapter = next
   configuredInstallMode = installMode
   configured = advertisesCapability
+}
+
+/** Host shutdown joins the updater's in-flight work here; a host whose updater owns none resolves at once. */
+export async function closeRemoteServerUpdater(): Promise<void> {
+  await adapter.close?.()
 }
 
 // Why: a host without an enabled updater must not advertise updater.remote-control.v1 or updater.pinned-version.v1.
