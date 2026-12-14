@@ -79,7 +79,7 @@ describe('modelPickerSections', () => {
     ])
   })
 
-  it('never folds a Codex model newer than the oldest one it keeps', () => {
+  it('keeps only the newest of each Codex family, even beside an older family (DGX-2218)', () => {
     // Codex's own model/list order; new launches carry no configured default.
     const listed = [
       'gpt-6.2-sol',
@@ -96,10 +96,10 @@ describe('modelPickerSections', () => {
       'gpt-6.2-sol',
       'gpt-6.2-astra',
       'gpt-6.1-terra',
-      'gpt-6.1-sol',
       'gpt-6-luna'
     ])
     expect(sections.legacy?.rows.map((row) => row.id)).toEqual([
+      'gpt-6.1-sol',
       'gpt-6-astra',
       'gpt-6-sol',
       'gpt-5.6-luna'
@@ -353,5 +353,58 @@ describe('classifyAgentModels on Claude', () => {
     const { legacy, hidden } = classifyAgentModels('claude', models)
     expect([...hidden]).toEqual(['opus'])
     expect([...legacy]).toEqual(['claude-opus-4-8'])
+  })
+})
+
+describe('DGX-2218 live catalogs', () => {
+  it('folds gpt-6.2-astra beside gpt-6.3-astra on the Claude agent', () => {
+    const models = listed(
+      'claude-opus-5-5',
+      'gpt-6.3-astra',
+      'gpt-6.2-sol',
+      'gpt-6.2-astra',
+      'gpt-6.1-sol',
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+      'gpt-6-astra'
+    )
+    const { legacy } = classifyAgentModels('claude', models)
+    expect([...legacy].sort()).toEqual(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.2-astra'])
+  })
+
+  it('on Codex folds gpt-6.2-astra and gpt-6.1-sol beside gpt-6-luna, and the old claude-* ids', () => {
+    const models = [
+      { id: 'gpt-6.2-sol', isDefault: true },
+      ...listed(
+        'gpt-6-luna',
+        'gpt-6.1-sol',
+        'gpt-6.1-terra',
+        'gpt-6.2-astra',
+        'gpt-6.3-astra',
+        'qwen4-35b',
+        'claude-opus-5-5',
+        'claude-opus-4-8',
+        'claude-opus-4-7-20260416',
+        'claude-sonnet-5-5',
+        'claude-sonnet-4-5-20250929',
+        'claude-haiku-5-5',
+        'claude-haiku-4-5-20251001',
+        'claude-fable-5-2',
+        'claude-fable-5-1',
+        'claude-opus-latest',
+        'claude-mythos-preview'
+      )
+    ]
+    const { legacy, hidden } = classifyAgentModels('codex', models)
+    expect([...legacy].sort()).toEqual([
+      'claude-fable-5-1',
+      'claude-haiku-4-5-20251001',
+      'claude-opus-4-7-20260416',
+      'claude-opus-4-8',
+      'claude-sonnet-4-5-20250929',
+      'gpt-6.1-sol',
+      'gpt-6.2-astra'
+    ])
+    expect([...hidden]).toEqual([])
   })
 })

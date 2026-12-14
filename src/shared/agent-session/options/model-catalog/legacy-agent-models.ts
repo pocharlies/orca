@@ -25,8 +25,9 @@ function compareVersions(left: readonly number[], right: readonly number[]): num
   return 0
 }
 
-// Superseded within its family (6-sol by 6.1-sol), or from an older major line than the newest listed,
-// and no newer than the oldest model kept (6.1-sol stays beside 6-luna even with 6.2-sol listed).
+// Superseded within its family (6-sol by 6.1-sol), or from an older major line than the newest listed.
+// Only the newest of each family stays listed, even when it is newer than another family's newest
+// (6.1-sol folds beside 6-luna once 6.2-sol is listed): DGX-2218 drops upstream's oldest-kept guard.
 // Why linear passes: native chat reclassifies on every streamed render.
 function supersededCodexModels(models: readonly ListedModel[]): (model: ListedModel) => ModelClass {
   const parsed = new Map<string, VersionedModelId>()
@@ -45,21 +46,11 @@ function supersededCodexModels(models: readonly ListedModel[]): (model: ListedMo
     }
     newestMajor.set(own.prefix, Math.max(newestMajor.get(own.prefix) ?? 0, own.version[0]))
   }
-  const superseded = (own: VersionedModelId): boolean =>
-    compareVersions(newestInFamily.get(`${own.prefix}\0${own.family}`) ?? [], own.version) > 0 ||
-    (newestMajor.get(own.prefix) ?? 0) > own.version[0]
-  const oldestKept = new Map<string, number[]>()
-  for (const own of parsed.values()) {
-    const oldest = oldestKept.get(own.prefix)
-    if (!superseded(own) && (!oldest || compareVersions(own.version, oldest) < 0)) {
-      oldestKept.set(own.prefix, own.version)
-    }
-  }
   return ({ id }) => {
     const own = parsed.get(id)
     return own &&
-      superseded(own) &&
-      compareVersions(own.version, oldestKept.get(own.prefix) ?? []) <= 0
+      (compareVersions(newestInFamily.get(`${own.prefix}\0${own.family}`) ?? [], own.version) > 0 ||
+        (newestMajor.get(own.prefix) ?? 0) > own.version[0])
       ? 'legacy'
       : null
   }
@@ -156,7 +147,8 @@ export function classifyAgentModels(
   }
   // Claude folds three ways: covered aliases, superseded versioned Claude families, and the
   // superseded gpt-* ids a gateway-backed Claude catalog lists (only those: other providers'
-  // ids keep their place); hidden beats legacy.
+  // ids keep their place). Codex also folds the superseded Claude ids its gateway catalog lists.
+  // Hidden beats legacy.
   const classifiers =
     catalogAgent === 'claude'
       ? [
@@ -164,7 +156,7 @@ export function classifyAgentModels(
           supersededClaudeModels(models),
           supersededCodexModels(models.filter(({ id }) => id.startsWith('gpt-')))
         ]
-      : [supersededCodexModels(models)]
+      : [supersededCodexModels(models), supersededClaudeModels(models)]
   const classOf = (model: ListedModel): ModelClass => {
     const classes = classifiers.map((classify) => classify(model))
     return classes.includes('hidden') ? 'hidden' : classes.includes('legacy') ? 'legacy' : null
