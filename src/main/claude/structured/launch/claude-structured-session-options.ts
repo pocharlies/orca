@@ -13,6 +13,7 @@ import {
 } from '../../../native-chat/agent-session-wire/options/structured-agent-session-option-models'
 import { wireClaudeModels, type WireClaudeModel } from './claude-structured-catalog-listing'
 import { decodeStructuredAgentSessionOptionValue } from '../../../../shared/agent-session/options/selection/structured-agent-session-option-codec'
+import { claudeSettingsModelEfforts } from '../../model-catalog/claude-settings-model-efforts'
 
 export function claudeObservedEffort(
   effort: string | null | undefined,
@@ -215,7 +216,10 @@ export function claudeStructuredSessionOptionsFrom(
   session: ClaudeSession,
   catalog: unknown[] | null
 ): StructuredAgentSessionLiveOptions {
-  const discovered = listedModels(catalog ? { models: catalog } : null)
+  const discovered = listedModels(
+    catalog ? { models: catalog } : null,
+    claudeSettingsModelEfforts()
+  )
   const listed = discovered.length > 0 ? discovered : seedModels()
   const current = readClaudeCurrentModel(session)
   const model = current.id === 'default' ? undefined : current.id
