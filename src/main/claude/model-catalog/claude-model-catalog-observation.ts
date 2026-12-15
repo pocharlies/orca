@@ -17,6 +17,8 @@ export function readClaudeCatalogObservation(
   replies: ReadonlyMap<string, unknown>,
   env: Readonly<Record<string, string>>,
   account: AgentSessionAccountKind,
+  // The CLI's settings name the effort each model wants; without it the picker starts at
+  // the first rung of the model's ladder, which is the minimum.
   effortDefaults: Readonly<Record<string, string>> = {}
 ): AgentModelCatalogSuccess {
   const listing = replies.get('orca-model-discovery')
