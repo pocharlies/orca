@@ -24,6 +24,7 @@ function wireClaudeModel(entry: ListedModel): WireClaudeModel {
     ...(entry.description ? { description: entry.description } : {}),
     isDefault: entry.isDefault,
     efforts: entry.efforts,
+    ...(entry.defaultEffort ? { defaultEffort: entry.defaultEffort } : {}),
     ...(entry.efforts.some(({ value }) => value === 'xhigh')
       ? { chatEfforts: [{ value: 'ultracode', label: 'Ultracode' }] }
       : {}),

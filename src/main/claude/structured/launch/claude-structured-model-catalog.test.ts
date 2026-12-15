@@ -65,3 +65,29 @@ describe('listedModels labels', () => {
     ])
   })
 })
+
+describe('listedModels effort defaults', () => {
+  it('carries the effort the CLI settings name for a model, only when its menu offers it', () => {
+    const models = listedModels(
+      {
+        models: [
+          {
+            value: 'qwen38-flash-next',
+            supportsEffort: true,
+            supportedEffortLevels: ['low', 'medium', 'high', 'xhigh']
+          },
+          {
+            value: 'alibaba-ds41f1017',
+            supportsEffort: true,
+            supportedEffortLevels: ['low', 'high', 'max']
+          }
+        ]
+      },
+      { 'qwen38-flash-next': 'xhigh', 'alibaba-ds41f1017': 'ultracode' }
+    )
+    expect(models.map((model) => [model.id, model.defaultEffort])).toEqual([
+      ['qwen38-flash-next', 'xhigh'],
+      ['alibaba-ds41f1017', undefined]
+    ])
+  })
+})

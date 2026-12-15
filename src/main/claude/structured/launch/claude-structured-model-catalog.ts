@@ -47,18 +47,30 @@ function cliLabel(row: Record<string, unknown>, fallback: string): string {
   return displayName ? claudeCliModelLabel(displayName) : fallback
 }
 
-function listedRow(row: Record<string, unknown>, id: string, label: string): ListedModel {
+function listedRow(
+  row: Record<string, unknown>,
+  id: string,
+  label: string,
+  effortDefaults: Readonly<Record<string, string>> = {}
+): ListedModel {
   const description = text(row.description)
   const supportsFastMode =
     typeof row.supportsFastMode === 'boolean' ? row.supportsFastMode : undefined
   const supportsAutoMode =
     typeof row.supportsAutoMode === 'boolean' ? row.supportsAutoMode : undefined
+  const efforts = listedEfforts(row)
+  // El CLI ya dice qué esfuerzo quiere cada modelo (modelSettings.<modelo>.effortLevel); sin esto
+  // el picker arranca el esfuerzo en el primer nivel de la escalera, que es el mínimo.
+  const named = effortDefaults[id] ?? effortDefaults[text(row.value) ?? '']
+  const defaultEffort =
+    named && efforts.some((effort) => effort.value === named) ? named : undefined
   return {
     id,
     label,
     ...(description ? { description } : {}),
     isDefault: false,
-    efforts: listedEfforts(row),
+    efforts,
+    ...(defaultEffort ? { defaultEffort } : {}),
     ...(row.supportsEffort !== false &&
     (row.supportsEffort !== true ||
       !Array.isArray(row.supportedEffortLevels) ||
@@ -74,7 +86,10 @@ function listedRow(row: Record<string, unknown>, id: string, label: string): Lis
 // Rows are keyed by the versioned model each entry runs, so a pick saves the
 // same id the CLI reports after a turn. An alias that no row is keyed by follows them, under
 // the CLI's own name unless a row already has it; the `default` entry only marks the default row.
-export function listedModels(value: unknown): ListedModel[] {
+export function listedModels(
+  value: unknown,
+  effortDefaults: Readonly<Record<string, string>> = {}
+): ListedModel[] {
   const response = record(value)
   const rows = (Array.isArray(response?.models) ? response.models : [])
     .map(record)
@@ -94,7 +109,7 @@ export function listedModels(value: unknown): ListedModel[] {
       continue
     }
     const label = id === value ? cliLabel(row, id) : claudeListedModelLabel(id)
-    primary.push(listedRow(row, id, label))
+    primary.push(listedRow(row, id, label, effortDefaults))
   }
   const aliases: ListedModel[] = []
   for (const row of rows) {
@@ -104,7 +119,7 @@ export function listedModels(value: unknown): ListedModel[] {
       continue
     }
     const label = claudeAliasLabel(value, cliLabel(row, value), listed)
-    aliases.push(listedRow(row, value, label))
+    aliases.push(listedRow(row, value, label, effortDefaults))
   }
   return [
     ...primary.map((model) =>
