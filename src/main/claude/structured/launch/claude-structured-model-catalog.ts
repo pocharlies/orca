@@ -51,7 +51,7 @@ function listedRow(
   row: Record<string, unknown>,
   id: string,
   label: string,
-  effortDefaults: Readonly<Record<string, string>> = {}
+  effortDefaults: Readonly<Record<string, string>>
 ): ListedModel {
   const description = text(row.description)
   const supportsFastMode =

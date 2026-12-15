@@ -7,7 +7,7 @@ import { record } from '../structured/launch/claude-structured-model-catalog'
 // Orca never read them, so picking a model started its effort at the first rung of its ladder.
 // shortcut: read per probe, not watched; a settings edit reaches the picker on the next probe.
 export async function readClaudeSettingsModelEfforts(
-  env: Readonly<Record<string, string>> = {}
+  env: Readonly<Record<string, string>>
 ): Promise<Record<string, string>> {
   try {
     const settings = join(defaultClaudeConfigDir(env), 'settings.json')
