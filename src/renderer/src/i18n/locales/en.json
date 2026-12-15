@@ -22224,6 +22224,7 @@
         "updatedRecently": "recently",
         "expiryUnknown": "Expiry unknown",
         "expired": "Link expired",
+        "expiredDescription": "Publish it again to get a new link.",
         "expires": "Link expires {{when}}",
         "ArtifactPublishButton": {
           "a4a49da6af": "Share as artifact",

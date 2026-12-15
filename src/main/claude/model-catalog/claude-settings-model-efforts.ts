@@ -1,23 +1,23 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defaultClaudeConfigDir } from '../structured/launch/claude-config-dir-pin'
+import { record } from '../structured/launch/claude-structured-model-catalog'
 
 // The CLI's own settings say which effort each model wants (`modelSettings.<model>.effortLevel`).
 // Orca never read them, so picking a model started its effort at the first rung of its ladder.
-// shortcut: only the user's settings.json is read; when a per-project effort is wanted, read the
-//   settings the CLI resolves instead of the file.
-export function claudeSettingsModelEfforts(
+// shortcut: read per probe, not watched; a settings edit reaches the picker on the next probe.
+export async function readClaudeSettingsModelEfforts(
   configDir: string = defaultClaudeConfigDir()
-): Record<string, string> {
+): Promise<Record<string, string>> {
   try {
-    const settings: unknown = JSON.parse(readFileSync(join(configDir, 'settings.json'), 'utf8'))
-    const modelSettings = (settings as { modelSettings?: unknown })?.modelSettings
-    if (typeof modelSettings !== 'object' || modelSettings === null) {
+    const parsed: unknown = JSON.parse(await readFile(join(configDir, 'settings.json'), 'utf8'))
+    const modelSettings = record(record(parsed)?.modelSettings)
+    if (modelSettings === null) {
       return {}
     }
     const efforts: Record<string, string> = {}
-    for (const [model, value] of Object.entries(modelSettings as Record<string, unknown>)) {
-      const level = (value as { effortLevel?: unknown } | null)?.effortLevel
+    for (const [model, entry] of Object.entries(modelSettings)) {
+      const level = record(entry)?.effortLevel
       if (typeof level === 'string' && level.trim()) {
         efforts[model] = level.trim()
       }

@@ -7,7 +7,6 @@ import {
   record
 } from '../structured/launch/claude-structured-model-catalog'
 import { claudeCatalogSignedOut } from './claude-model-catalog-signed-out'
-import { claudeSettingsModelEfforts } from './claude-settings-model-efforts'
 import {
   claudeFastModeSupport,
   wireClaudeModels
@@ -17,10 +16,11 @@ import { readClaudeSettingsApplied } from '../structured/launch/claude-structure
 export function readClaudeCatalogObservation(
   replies: ReadonlyMap<string, unknown>,
   env: Readonly<Record<string, string>>,
-  account: AgentSessionAccountKind
+  account: AgentSessionAccountKind,
+  effortDefaults: Readonly<Record<string, string>> = {}
 ): AgentModelCatalogSuccess {
   const listing = replies.get('orca-model-discovery')
-  const models = listedModels(listing, claudeSettingsModelEfforts())
+  const models = listedModels(listing, effortDefaults)
   const settings = replies.get('orca-model-settings')
   const applied = record(record(settings)?.applied)
   const configured =
