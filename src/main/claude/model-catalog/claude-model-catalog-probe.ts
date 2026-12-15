@@ -15,11 +15,10 @@ import { runClaudeBackgroundAttempts } from '../../../shared/text-generation/lau
 import { listedModels } from '../structured/launch/claude-structured-model-catalog'
 import { readClaudeCatalogObservation } from './claude-model-catalog-observation'
 import { readClaudeSettingsModelEfforts } from './claude-settings-model-efforts'
+import { skipWhileLoginRenewalDue } from './claude-model-catalog-login-renewal'
 import { readClaudeControlResponses } from '../sdk-transport/claude-control-responses'
 import { claudeStructuredLaunchArgs } from '../structured/launch/claude-structured-launch-args'
 import { AgentModelCatalogUnavailableError } from '../../native-chat/agent-model-catalog/agent-model-catalog-unavailable'
-import { AgentModelCatalogListingStoppedError } from '../../native-chat/agent-model-catalog/agent-model-catalog-failures'
-import { claudeLoginRenewalDue } from '../../claude-accounts/runtime-auth/claude-login-renewal-due'
 import { claudeConfigDirEnvPatch } from '../structured/launch/claude-config-dir-pin'
 import {
   envWithPathRelativeTo,
@@ -54,16 +53,6 @@ export type ClaudeModelCatalogProbeDeps = ClaudeEnvDeps &
     /** Test seam; production runs the shared supervised listing. */
     runListing?: typeof runAgentModelCatalogListing
   }
-
-// Keep the saved list instead: a listing renewing the login can exit before saving it.
-async function skipWhileLoginRenewalDue(
-  env: NodeJS.ProcessEnv,
-  signal?: AbortSignal
-): Promise<void> {
-  if (await claudeLoginRenewalDue(env, undefined, signal)) {
-    throw new AgentModelCatalogListingStoppedError('Claude login renewal is due')
-  }
-}
 
 // Use the session's binary, environment and account for one-shot control requests.
 export async function runClaudeListing(
@@ -215,7 +204,7 @@ export function createClaudeModelCatalogProbe(
         assertStructuredAgentResolutionCurrent(runOperation)
         signal?.throwIfAborted()
         await skipWhileLoginRenewalDue(env, signal)
-        const effortDefaults = await readClaudeSettingsModelEfforts(configDir)
+        const efforts = await readClaudeSettingsModelEfforts(env)
         const outcome = await runClaudeBackgroundAttempts({
           agentId: 'claude',
           run: (strictMcp) => {
@@ -267,12 +256,7 @@ export function createClaudeModelCatalogProbe(
                     settled.size > previous &&
                     listedModels(replies.get('orca-model-discovery')).length > 0
                   ) {
-                    const observation = readClaudeCatalogObservation(
-                      replies,
-                      env,
-                      account,
-                      effortDefaults
-                    )
+                    const observation = readClaudeCatalogObservation(replies, env, account, efforts)
                     publish?.(observation, observation.accountKnown)
                   }
                 },
@@ -296,12 +280,8 @@ export function createClaudeModelCatalogProbe(
           }
           throw outcome
         }
-        return readClaudeCatalogObservation(
-          readClaudeControlResponses(outcome),
-          env,
-          account,
-          effortDefaults
-        )
+        const replies = readClaudeControlResponses(outcome)
+        return readClaudeCatalogObservation(replies, env, account, efforts)
       }
     }
   }
