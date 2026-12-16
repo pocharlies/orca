@@ -30,26 +30,26 @@ const LIVE_OPENCODE2_ORDER = [
 ]
 
 describe('opencode2 model listing', () => {
-  it('orders local flash, then newest GPT families, then Alibaba, keeping other rows after', () => {
+  it('orders locals, current GPT, Alibaba, then older GPT and the rest', () => {
     const ordered = orderOpenCode2Models(LIVE_OPENCODE2_ORDER.map((id) => ({ id })))
     expect(ordered.map(({ id }) => id)).toEqual([
       'litellm/local-flash',
       'litellm/local-flash-uncensored',
       'litellm/gpt-6.3-astra',
-      'litellm/gpt-6.2-astra',
       'litellm/gpt-6.2-sol',
-      'litellm/gpt-6.1-sol',
       'litellm/gpt-6.1-terra',
-      'litellm/gpt-6-astra',
       'litellm/gpt-6-luna',
-      'litellm/gpt-6-sol',
-      'litellm/gpt-5.6-luna',
-      'litellm/gpt-5.6-sol',
-      'litellm/gpt-5.6-terra',
       'litellm/alibaba-ds41f1214',
       'litellm/alibaba-q38-flash',
       'litellm/alibaba-q38-max',
       'litellm/alibaba-q4-max',
+      'litellm/gpt-6.2-astra',
+      'litellm/gpt-6.1-sol',
+      'litellm/gpt-6-astra',
+      'litellm/gpt-6-sol',
+      'litellm/gpt-5.6-luna',
+      'litellm/gpt-5.6-sol',
+      'litellm/gpt-5.6-terra',
       'litellm/qwen38-flash-next',
       'litellm/qwen38-flash-next-uncensored',
       'litellm/qwen4-35b',
