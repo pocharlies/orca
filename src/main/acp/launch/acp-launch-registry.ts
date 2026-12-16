@@ -1,7 +1,10 @@
 import { join } from 'node:path'
 import { GROK_ACP_DIALECT } from '../acp-dialects/grok-dialect'
 import { OMP_ACP_DIALECT } from '../acp-dialects/omp-dialect'
-import { OPENCODE_REACTIVE_ACP_DIALECT } from '../acp-dialects/opencode-dialect'
+import {
+  OPENCODE2_ACP_DIALECT,
+  OPENCODE_REACTIVE_ACP_DIALECT
+} from '../acp-dialects/opencode-dialect'
 import { directoryAccountBinding } from './acp-account-binding'
 import { openCodeAcpAccountBinding } from '../../opencode/accounts/opencode-structured-account-home'
 import { noteProfileSignIn } from '../../managed-data-accounts/profile-sign-in-marks'
@@ -106,7 +109,7 @@ function openCodeLaunchSpec(
     // 1.x cannot answer ACP questions; 2.x ignores this guard and negotiates form support.
     env: { OPENCODE_CLIENT: 'acp', OPENCODE_ENABLE_QUESTION_TOOL: 'false' },
     scrubEnvironment: (env, inherited) => scrubOpenCodeAcpEnvironment(env, inherited),
-    dialect: OPENCODE_REACTIVE_ACP_DIALECT,
+    dialect: row.agent === 'opencode2' ? OPENCODE2_ACP_DIALECT : OPENCODE_REACTIVE_ACP_DIALECT,
     historyCatchUp: 'user-message-id',
     loginCommand: agentSessionSetupFor(row.agent)?.loginCommand ?? [],
     account: openCodeAcpAccountBinding(),

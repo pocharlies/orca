@@ -19,6 +19,7 @@ import {
 import { OPENCODE_CHILD_SESSION_CAPABILITY, openCodeChildUpdate } from './opencode-child-sessions'
 import { openCodeGoalNotification } from './opencode-goal-updates'
 import { isProviderBillingRefusal } from './provider-billing-refusal'
+import { orderOpenCode2Models } from '../../../shared/agent-session/options/model-catalog/opencode-model-order'
 
 // Normalize rawOutput.metadata to the shared stdout/exitCode fields.
 const commandRawOutputSchema = lazyZodSchema(() =>
@@ -226,4 +227,10 @@ export const OPENCODE_REACTIVE_ACP_DIALECT: AcpDialect = {
   wakeSettlesBackgroundTasks: true,
   toolBackgroundTasks: opencodeToolBackgroundTasks,
   toolReceiptRunning: opencodeToolReceiptRunning
+}
+
+/** OpenCode 2.x alias: lists LiteLLM rows as local flash, then ChatGPT, then Alibaba. */
+export const OPENCODE2_ACP_DIALECT: AcpDialect = {
+  ...OPENCODE_REACTIVE_ACP_DIALECT,
+  orderListedModels: (models) => orderOpenCode2Models(models)
 }

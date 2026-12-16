@@ -324,6 +324,8 @@ export type AcpDialect = {
   ): ReadonlyMap<string, AcpAdvertisedEfforts>
   /** Flat per-effort model ids on the ACP model select that collapse into a model family + effort. */
   modelVariantFamilies?: AcpModelVariantFamilies
+  /** Orders listed model rows before Orca builds its model menu; omitted keeps the agent's order. */
+  orderListedModels?: (models: readonly AcpListedModelChoice[]) => AcpListedModelChoice[]
   /** A saved model id the chat lists as another row and effort, e.g. a family's level id. */
   listedSelection?: StructuredAgentListedSelection
   switchedEffort?: StructuredAgentSwitchedEffort

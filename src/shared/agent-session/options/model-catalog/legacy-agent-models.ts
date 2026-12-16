@@ -94,6 +94,24 @@ function claudeVersionedFamily(id: string): string | null {
   return versioned ? `${versioned[1]}${versioned[3] ?? ''}` : null
 }
 
+// opencode2 lists gateways as `litellm/gpt-*`; only those GPT families fold.
+function supersededOpencodeGptModels(
+  models: readonly ListedModel[]
+): (model: ListedModel) => ModelClass {
+  const providerPrefix = 'litellm/'
+  const classifyGpt = supersededCodexModels(
+    models.flatMap((model) =>
+      model.id.startsWith(`${providerPrefix}gpt-`)
+        ? [{ ...model, id: model.id.slice(providerPrefix.length) }]
+        : []
+    )
+  )
+  return (model) =>
+    model.id.startsWith(`${providerPrefix}gpt-`)
+      ? classifyGpt({ ...model, id: model.id.slice(providerPrefix.length) })
+      : null
+}
+
 // Superseded versioned Claude ids: only the highest version of each family stays listed
 // (claude-opus-4-8 by claude-opus-5-5). A [1m] row is the same model, so it is compared with its
 // base family: claude-opus-5-5[1m] stays, claude-opus-4-6[1m] folds.
@@ -137,7 +155,10 @@ export function classifyAgentModels(
   models: readonly ListedModel[]
 ): AgentModelClasses {
   const catalogAgent = optionCatalogAgent(agent)
-  if ((catalogAgent !== 'claude' && catalogAgent !== 'codex') || models.length === 0) {
+  if (
+    (catalogAgent !== 'claude' && catalogAgent !== 'codex' && catalogAgent !== 'opencode2') ||
+    models.length === 0
+  ) {
     return NONE
   }
   const byAgent = classified.get(models) ?? new Map<string, AgentModelClasses>()
@@ -156,7 +177,9 @@ export function classifyAgentModels(
           supersededClaudeModels(models),
           supersededCodexModels(models.filter(({ id }) => id.startsWith('gpt-')))
         ]
-      : [supersededCodexModels(models), supersededClaudeModels(models)]
+      : catalogAgent === 'codex'
+        ? [supersededCodexModels(models), supersededClaudeModels(models)]
+        : [supersededOpencodeGptModels(models)]
   const classOf = (model: ListedModel): ModelClass => {
     const classes = classifiers.map((classify) => classify(model))
     return classes.includes('hidden') ? 'hidden' : classes.includes('legacy') ? 'legacy' : null
