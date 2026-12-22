@@ -283,4 +283,21 @@ describe('modelPickerSections', () => {
       'cursor:gpt-5.3-codex'
     ])
   })
+  it('folds superseded Claude 5.5 rows under More models while keeping 5.6 visible', () => {
+    const models = [
+      { id: 'claude-opus-5-6', resolvedModel: 'claude-opus-5-6' },
+      { id: 'claude-sonnet-5-6', resolvedModel: 'claude-sonnet-5-6' },
+      { id: 'claude-opus-5-5', resolvedModel: 'claude-opus-5-5' },
+      { id: 'claude-sonnet-5-5', resolvedModel: 'claude-sonnet-5-5' }
+    ]
+    const collapsed = modelPickerSections({ agent: 'claude', models })
+    expect(collapsed.rows.map((row) => row.id)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
+    expect(collapsed.legacy).toEqual({ rows: [], count: 2 })
+
+    const expanded = modelPickerSections({ agent: 'claude', models, expanded: true })
+    expect(expanded.legacy?.rows.map((row) => row.id)).toEqual([
+      'claude-opus-5-5',
+      'claude-sonnet-5-5'
+    ])
+  })
 })
