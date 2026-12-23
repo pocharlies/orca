@@ -52,24 +52,23 @@ export async function keepPodChats(
   seen: readonly string[]
 ): Promise<void> {
   const known = podRecord(deps.userDataPath, id)?.podChatIds ?? []
+  const own: string[] = []
+  for (const sessionId of seen) {
+    if (!known.includes(sessionId) && !(await deps.anchors.hosts(sessionId))) {
+      own.push(sessionId)
+    }
+  }
+  // Read after the checks, which let other calls change the records: no two pods hold one chat.
+  const record = podRecord(deps.userDataPath, id)
+  if (!record?.podWorkspace) {
+    return
+  }
   const others = new Set(
     listEphemeralVmRuntimes(deps.userDataPath).flatMap((entry) =>
       entry.id === id ? [] : (entry.podChatIds ?? [])
     )
   )
-  const added: string[] = []
-  for (const sessionId of seen) {
-    if (!known.includes(sessionId) && !others.has(sessionId)) {
-      if (!(await deps.anchors.hosts(sessionId))) {
-        added.push(sessionId)
-      }
-    }
-  }
-  // Read again: the checks above let other calls change the record.
-  const record = podRecord(deps.userDataPath, id)
-  if (!record?.podWorkspace) {
-    return
-  }
+  const added = own.filter((sessionId) => !others.has(sessionId))
   const chats = [...new Set([...(record.podChatIds ?? []), ...added])]
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podChatIds: chats })
   forgetPodRoutes()

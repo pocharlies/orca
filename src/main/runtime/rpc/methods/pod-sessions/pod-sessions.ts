@@ -112,15 +112,19 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
           OWNER_RPC_CALLER_SCOPE
         )
       },
+      // A chat store that does not open proves nothing, so the id counts as this server's.
       hosts: (sessionId) =>
-        resolveAgentConversation(runtime, sessionId).then(
-          () => true,
-          (error: unknown) =>
-            !(
-              error instanceof AgentConversationRefusal &&
-              error.code === AGENT_CONVERSATION_REFUSAL_CODES.unknown
-            )
-        ),
+        runtime
+          .openAgentSessionRecordStore()
+          .then(() => resolveAgentConversation(runtime, sessionId))
+          .then(
+            () => true,
+            (error: unknown) =>
+              !(
+                error instanceof AgentConversationRefusal &&
+                error.code === AGENT_CONVERSATION_REFUSAL_CODES.unknown
+              )
+          ),
       showChat: (worktreeId, sessionId) =>
         runtime.projectStructuredAgentSessionTab({
           workspaceId: worktreeId,
