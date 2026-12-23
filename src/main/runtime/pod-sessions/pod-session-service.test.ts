@@ -281,6 +281,33 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect([...shown]).toEqual(['chat-1'])
   })
 
+  it('never destroys the pod that a failed or closed chat only joined', async () => {
+    const paired = new Set<string>()
+    const pods = service(succeeding(), paired)
+    await pods.open(input)
+    paired.clear()
+    writeFileSync(join(root, 'create.sh'), 'exit 1')
+    savePodChatStart(root, 'joined', {
+      sessionId: 'joined',
+      instanceId: 'INFRA-1-devops',
+      role: 'devops',
+      repoId: 'repo',
+      worktreeId: 'repo::/anchors/INFRA-1-devops',
+      fingerprint: 'f',
+      createdAt: 1,
+      queued: [],
+      existingPod: true
+    })
+
+    await pods.startChat('joined')
+    expect(podChatStart(root, 'joined')?.error).toBeTruthy()
+    pods.dropChat('joined')
+    await pods.release('INFRA-1')
+
+    expect(podChatStart(root, 'joined')).toBeUndefined()
+    expect(log()).not.toContain('destroyed')
+  })
+
   it('removes a new pod that failed to start and names the reason', async () => {
     const sessions = service(`echo 'orca-pods: falta en el pod: gh' >&2; exit 1`)
 

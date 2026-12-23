@@ -18,6 +18,8 @@ const PodChatStartSchema = lazyZodSchema(() =>
     optionsMode: z.literal('replace-model-selection').optional(),
     firstMessage: z.record(z.string(), z.unknown()).optional(),
     createdAt: z.number(),
+    /** It joined a pod that already held the workspace: never destroyed for this chat. */
+    existingPod: z.boolean().optional(),
     /** What was asked of the pod, replayed as is: the same envelope never makes a second chat. */
     podCreate: z.record(z.string(), z.unknown()).optional(),
     error: z.string().optional(),

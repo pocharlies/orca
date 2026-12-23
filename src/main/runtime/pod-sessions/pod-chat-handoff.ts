@@ -14,6 +14,7 @@ import {
   type PodChatStart
 } from './pod-chat-starts'
 import { podRecord } from './pod-session-records'
+import { releasePod } from './pod-session-release'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
@@ -61,11 +62,12 @@ export async function handOffPodChat(
   if (!start || start.cancelled) {
     return await discardPodChat(deps, sessionId)
   }
-  const { instanceId, repoId, worktreeId, role } = start
+  const { instanceId, repoId, worktreeId, role, existingPod } = start
   save({ error: undefined })
   try {
     // A pod already asked for the chat has its checkout.
-    const revision = start.podCreate ? {} : await deps.workspaceRevision(worktreeId)
+    const revision = start.podCreate || existingPod ? {} : await deps.workspaceRevision(worktreeId)
+    const held = podRecord(deps.userDataPath, instanceId)?.podWorkspace
     const { environment } = await open({
       ...revision,
       ticket: instanceId.slice(0, -role.length - 1),
@@ -73,7 +75,8 @@ export async function handOffPodChat(
       jiraAccount: role,
       repo: `id:${repoId}`,
       noChat: true,
-      anchorWorktreeId: worktreeId
+      // Naming a ticket pod's own workspace would turn it into a shared one, open to this server.
+      ...(held && !held.shared ? {} : { anchorWorktreeId: worktreeId })
     })
     const podWorktreeId = podRecord(deps.userDataPath, instanceId)?.podWorkspace?.podWorktreeId
     const now = entry()
@@ -102,8 +105,9 @@ export async function handOffPodChat(
       create,
       CREATE_TIMEOUT_MS
     )
+    const chats = podRecord(deps.userDataPath, instanceId)?.podChatIds ?? []
     updateEphemeralVmRuntimeStatus(deps.userDataPath, instanceId, {
-      podChatIds: [sessionId],
+      podChatIds: [...new Set([...chats, sessionId])],
       agentSessionId: sessionId
     })
     forgetPodRoutes()
@@ -128,7 +132,7 @@ export async function handOffPodChat(
     }
     console.warn('[pod-sessions] chat did not start', instanceId, error)
     // A pod that was never asked for the chat holds nothing; one that was may hold it.
-    if (!entry()?.podCreate) {
+    if (!entry()?.podCreate && !existingPod) {
       await destroyPod(deps, instanceId)
     }
     save({ error: error instanceof Error ? error.message : String(error) })
@@ -160,9 +164,30 @@ export function resumePodChats(
 /** A chat closed before its pod took it: nothing of it survives. */
 export async function discardPodChat(deps: PodSessionDeps, sessionId: string): Promise<void> {
   const start = podChatStart(deps.userDataPath, sessionId)
+  if (start?.existingPod) {
+    return await leavePod(deps, start)
+  }
   if (start && (await destroyPod(deps, start.instanceId))) {
     savePodChatStart(deps.userDataPath, sessionId, null)
   }
+}
+
+/** The pod is not this chat's to destroy: only the chat goes, and an idle pod is suspended. */
+async function leavePod(deps: PodSessionDeps, start: PodChatStart): Promise<void> {
+  const { instanceId, sessionId } = start
+  const environment = podNameFor(instanceId)
+  if (start.podCreate) {
+    await deps
+      .call(environment, 'agentSession.close', { sessionId }, SEND_TIMEOUT_MS)
+      .catch((error: unknown) => console.warn('[pod-sessions] chat not closed', sessionId, error))
+  }
+  const chats = podRecord(deps.userDataPath, instanceId)?.podChatIds ?? []
+  updateEphemeralVmRuntimeStatus(deps.userDataPath, instanceId, {
+    podChatIds: chats.filter((chat) => chat !== sessionId)
+  })
+  forgetPodRoutes()
+  savePodChatStart(deps.userDataPath, sessionId, null)
+  await releasePod(deps, podRecord(deps.userDataPath, instanceId), environment)
 }
 
 /** False when the pod may still exist, so whoever owns it is kept to try again. */
