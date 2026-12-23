@@ -18,6 +18,7 @@ import {
 import { PodAgentRowsAnswer } from '../../../pod-sessions/pod-session-answers'
 import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
+import { fingerprintForPod } from './pod-chat-create-fingerprint'
 import { podSessions } from './pod-sessions'
 
 const CALL_TIMEOUT_MS = 60_000
@@ -54,10 +55,11 @@ export async function answerFromPod(
 ): Promise<unknown> {
   const pod = await reach(route, context)
   const { method, orchestrationRequestId, orchestrationContractVersion } = request
+  const translated = toPod(pod, params)
   const response = await createOrchestrationEnvironmentTransport().call(
     pod.environment,
     method,
-    toPod(pod, params),
+    method === 'agentSession.create' ? fingerprintForPod(request.params, translated) : translated,
     method === 'agent.wait' ? WAIT_TIMEOUT_MS : CALL_TIMEOUT_MS,
     // The pod keeps the receipt of a keyed write, so a retry is not sent twice.
     { orchestrationRequestId, orchestrationContractVersion }
