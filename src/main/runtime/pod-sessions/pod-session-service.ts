@@ -139,15 +139,20 @@ export class PodSessionService {
       ORCA_PODS_JIRA_CUENTA: input.jiraAccount
     }
     // Unpaired means destroyed outside this Orca, so there is nothing to resume.
-    if (prior?.status === 'suspended' && paired) {
+    if (isDown(prior) && paired) {
+      let stderr = ''
       const resumed = await resumeEphemeralVmRuntime({
         userDataPath,
         repoPath: repo.path,
         recipe,
-        runtimeId: id
+        runtimeId: id,
+        onStderr: (chunk) => {
+          stderr = `${stderr}${chunk}`.slice(-4000)
+        }
       })
       if (!resumed.ok) {
-        throw new PodSessionError(classifyPodRecipeFailure(resumed.error), resumed.error)
+        const detail = `${resumed.error}\n${stderr}`
+        throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
       }
       return await this.connect(name, resumed.runtime, true)
     }
@@ -249,7 +254,7 @@ export class PodSessionService {
     const recorded = record?.agentSessionId
     if (this.preparing.has(id) || record?.status === 'provisioning') {
       state = 'preparing'
-    } else if (record?.status === 'suspended') {
+    } else if (isDown(record)) {
       state = 'suspended'
       contents = {
         chats: recorded ? [{ orcaSessionId: recorded, state: 'suspended' }] : [],
@@ -279,6 +284,11 @@ export class PodSessionService {
   private record(id: string): EphemeralVmRuntimeRecord | undefined {
     return listEphemeralVmRuntimes(this.deps.userDataPath).find((record) => record.id === id)
   }
+}
+
+/** A failed resume leaves the pod down: it is resumed again, never created over its saved disk. */
+function isDown(record: EphemeralVmRuntimeRecord | undefined): boolean {
+  return record?.status === 'suspended' || record?.status === 'resume_failed'
 }
 
 function projectRootOf(record: EphemeralVmRuntimeRecord): string {

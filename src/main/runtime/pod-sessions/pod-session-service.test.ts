@@ -57,6 +57,7 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         name: 'pod',
         create: 'bash create.sh',
         suspend: 'bash suspend.sh',
+        resume: 'bash resume.sh',
         destroy: 'bash destroy.sh'
       }),
       environments: {
@@ -185,6 +186,22 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(row.chats.map((chat) => chat.orcaSessionId)).toEqual(['chat-other', 'chat-1'])
     expect(row.orcaSessionId).toBe('chat-1')
     expect(row.workers).toEqual([{ dispatchId: 'ctx_a', state: 'dispatched' }])
+  })
+
+  it('keeps a pod suspended when it does not fit again, and resumes it later', async () => {
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    await pods.open({ ...input, noChat: true })
+    await pods.release('INFRA-1')
+    writeFileSync(join(root, 'resume.sh'), "echo '0/4 nodes: Insufficient cpu.' >&2; exit 1")
+
+    await expect(pods.open({ ...input, noChat: true })).rejects.toMatchObject({
+      code: 'pod_no_capacity'
+    })
+    expect(await pods.list('INFRA-1')).toMatchObject([{ state: 'suspended' }])
+
+    writeFileSync(join(root, 'resume.sh'), succeeding().replace('echo created', 'echo resumed'))
+    expect(await pods.open({ ...input, noChat: true })).toMatchObject({ podReused: true })
+    expect(log()).toBe('created\nsuspended\nresumed\n')
   })
 
   it('removes a new pod that failed to start and names the reason', async () => {
