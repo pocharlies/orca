@@ -405,6 +405,7 @@
 2 src/main/runtime/mobile-cloud-relay/pairing/relay-revoke-outbox.ts
 5 src/main/runtime/mobile-cloud-relay/region-selection/relay-region-preference.ts
 1 src/main/runtime/orchestration/db/runtime-orchestration-database-access.ts
+1 src/main/runtime/pod-sessions/pod-chat-starts.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 2 src/main/runtime/push/push-unregister-outbox.ts
 1 src/main/runtime/rpc/methods/bots-tools.ts
 1 src/main/runtime/rpc/methods/mobile-delivery/bundled-mobile-web-bundle.ts

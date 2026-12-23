@@ -16,15 +16,18 @@ import {
 import { podRecord } from './pod-session-records'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
 /** The pod installs its agent before it answers its first create. */
 const CREATE_TIMEOUT_MS = 180_000
 const SEND_TIMEOUT_MS = 60_000
 
-const PodAnswer = z.union([
-  z.object({ ok: z.literal(true), value: z.looseObject({ fence: z.number().optional() }) }),
-  z.object({ ok: z.literal(false), refusal: z.looseObject({ message: z.string() }) })
-])
+const PodAnswer = lazyZodSchema(() =>
+  z.union([
+    z.object({ ok: z.literal(true), value: z.looseObject({ fence: z.number().optional() }) }),
+    z.object({ ok: z.literal(false), refusal: z.looseObject({ message: z.string() }) })
+  ])
+)
 
 async function ask(
   deps: PodSessionDeps,

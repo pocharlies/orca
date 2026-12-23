@@ -3,8 +3,11 @@ import { updateEphemeralVmRuntimeStatus } from '../../../shared/remote-runtime/e
 import { podRecord } from './pod-session-records'
 import { forgetPodRoutes } from './pod-session-routes'
 import type { PodSessionDeps } from './pod-session-service'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
-const Conversations = z.object({ sessions: z.array(z.object({ sessionId: z.string().min(1) })) })
+const Conversations = lazyZodSchema(() =>
+  z.object({ sessions: z.array(z.object({ sessionId: z.string().min(1) })) })
+)
 
 /** Remembers the provider conversations an awake pod holds, so a resume of one goes back to it
  *  even once it sleeps: nothing of them is on this server. */

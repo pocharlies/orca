@@ -35,17 +35,18 @@ async function sourceOf(params: unknown, context: RpcContext): Promise<Source> {
   const resumed = String(field(field(params, 'resumeFrom'), 'providerSessionId'))
   const holder = (): PodRoute | undefined =>
     currentPodRoutes().find((route) => route.providerSessionIds.has(resumed))
+  // This server's own word first: a pod that claims a local conversation never gets its resume.
+  const local = await context.runtime.hasStructuredResumeTranscript(
+    String(field(params, 'worktree')),
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the create params validated it
+    field(params, 'agent') as StructuredAgentId,
+    resumed
+  )
+  if (local) {
+    return { kind: 'local' }
+  }
   let pod = holder()
   if (!pod) {
-    const local = await context.runtime.hasStructuredResumeTranscript(
-      String(field(params, 'worktree')),
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the create params validated it
-      field(params, 'agent') as StructuredAgentId,
-      resumed
-    )
-    if (local) {
-      return { kind: 'local' }
-    }
     // A sleeping pod's were noted before it slept; an awake one is asked now.
     const { deps } = podSessions(context.runtime)
     await Promise.all(
@@ -95,7 +96,7 @@ export async function answerResumeOrFork(
   const result = await answerFromPod(
     { kind: 'forward', pod: source.pod, sessionId },
     request,
-    { ...(params as object), worktree: `id:${source.pod.podWorktreeId}` },
+    { ...(typeof params === 'object' ? params : {}), worktree: `id:${source.pod.podWorktreeId}` },
     context
   )
   if (field(result, 'ok') === true) {
