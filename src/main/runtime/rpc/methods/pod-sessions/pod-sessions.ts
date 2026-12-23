@@ -55,7 +55,9 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
     call: async (environment, method, params, timeoutMs) => {
       const response = await transport.call(environment, method, params, timeoutMs)
       if (!response.ok) {
-        throw new PodSessionError('pod_unreachable', response.error.message)
+        const refused = new PodSessionError('pod_unreachable', response.error.message)
+        refused.remoteCode = response.error.code
+        throw refused
       }
       return response.result
     },

@@ -7,6 +7,9 @@ export type PodSessionErrorCode =
   | 'pod_unreachable'
 
 export class PodSessionError extends Error {
+  /** The code the pod's Orca refused with, when it answered. */
+  remoteCode?: string
+
   constructor(
     readonly code: PodSessionErrorCode,
     message: string

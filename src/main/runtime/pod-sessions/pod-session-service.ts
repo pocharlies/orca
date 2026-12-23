@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import type { z } from 'zod'
 import { getEphemeralVmRecipeResultConnection } from '../../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-recipes'
 import {
@@ -23,6 +22,7 @@ import {
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
+import { ensurePodChat, openChats } from './pod-session-chats'
 import { POD_RECIPE_ID } from './pod-session-recipe'
 import { releasePod, unreachable } from './pod-session-release'
 
@@ -43,12 +43,9 @@ export type PodSessionDeps = {
   wait(ms: number): Promise<void>
 }
 
-type Pod = { environment: string; projectRoot: string; reused: boolean }
-
-type PodAgents = { agents?: { orcaSessionId?: string | null; state?: string }[] }
+export type Pod = { environment: string; projectRoot: string; reused: boolean }
 
 const CALL_TIMEOUT_MS = 30_000
-const LAUNCH_TIMEOUT_MS = 180_000
 const REPO_ADD_ATTEMPTS = 6
 
 /** The name the recipe gives the pod (`sanitize` in orca-pods' k8s-lib.sh). */
@@ -101,8 +98,14 @@ export class PodSessionService {
   private async openNow(id: string, input: PodSessionOpenInput): Promise<PodSessionOpenResult> {
     this.preparing.add(id)
     try {
+      // Read before the pod is made again, which writes its record anew.
+      const known = this.record(id)?.agentSessionId
       const pod = await this.ensurePod(id, input)
-      const session = input.noChat ? null : await this.ensureChat(pod, input)
+      const session = input.noChat ? null : await ensurePodChat(this.deps, pod, input, known)
+      const chat = session?.id ?? known
+      if (chat) {
+        updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { agentSessionId: chat })
+      }
       return {
         environment: pod.environment,
         projectRoot: pod.projectRoot,
@@ -210,57 +213,6 @@ export class PodSessionService {
       .catch(() => false)
   }
 
-  private async openChats(environment: string): Promise<string[]> {
-    const list = (await this.deps.call(environment, 'agent.list', {}, CALL_TIMEOUT_MS)) as PodAgents
-    return (list.agents ?? []).flatMap((agent) =>
-      agent.orcaSessionId ? [agent.orcaSessionId] : []
-    )
-  }
-
-  private async ensureChat(
-    pod: Pod,
-    input: PodSessionOpenInput
-  ): Promise<{ id: string; reused: boolean }> {
-    const [existing] = await this.openChats(pod.environment).catch((error: unknown) => {
-      throw unreachable(pod.environment, error)
-    })
-    if (existing) {
-      return { id: existing, reused: true }
-    }
-    const launched = (await this.deps.call(
-      pod.environment,
-      'agent.launch',
-      {
-        agent: 'claude',
-        operationId: `${Date.now()}-${randomBytes(16).toString('hex')}`,
-        target: { kind: 'existing', worktree: `path:${pod.projectRoot}` },
-        surface: 'chat',
-        sessionOptions: { model: input.model },
-        ...(input.prompt ? { prompt: { text: input.prompt, delivery: 'submit' } } : {})
-      },
-      LAUNCH_TIMEOUT_MS
-    )) as { outcome?: { kind?: string; sessionId?: string }; receipt?: { detail?: string } }
-    const sessionId = launched.outcome?.kind === 'structured' && launched.outcome.sessionId
-    if (!sessionId) {
-      throw new PodSessionError(
-        'pod_start_failed',
-        `The pod opened no chat: ${launched.receipt?.detail ?? 'no structured outcome'}`
-      )
-    }
-    if (input.title) {
-      // The name is cosmetic: the chat is already open.
-      await this.deps
-        .call(
-          pod.environment,
-          'agentSession.rename',
-          { sessionId, name: input.title },
-          CALL_TIMEOUT_MS
-        )
-        .catch(() => undefined)
-    }
-    return { id: sessionId, reused: false }
-  }
-
   /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */
   async list(ticket?: string): Promise<PodSessionRow[]> {
     const records = listEphemeralVmRuntimes(this.deps.userDataPath)
@@ -287,11 +239,12 @@ export class PodSessionService {
       state = 'preparing'
     } else if (record?.status === 'suspended') {
       state = 'suspended'
+      orcaSessionId = record.agentSessionId ?? null
     } else if (record?.status === 'running') {
-      const chats = await this.openChats(environment).catch(() => null)
+      const chats = await openChats(this.deps, environment).catch(() => null)
       if (chats) {
-        orcaSessionId = chats[0] ?? null
-        state = orcaSessionId ? 'live' : 'idle'
+        orcaSessionId = chats[0] ?? record.agentSessionId ?? null
+        state = chats.length > 0 ? 'live' : 'idle'
       }
     }
     return {

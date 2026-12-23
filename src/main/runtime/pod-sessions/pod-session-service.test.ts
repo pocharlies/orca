@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { PodSessionService, type PodSessionDeps } from './pod-session-service'
 
 const pairingCode = `orca://pair?code=${Buffer.from(
@@ -26,11 +27,13 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
   let root: string
   let launches: number
   let chats: string[]
+  let sessions: string[]
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'pod-sessions-'))
     launches = 0
     chats = []
+    sessions = []
   })
 
   afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -60,7 +63,7 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
           return 'environment-id'
         }
       },
-      call: async (_environment, method) => {
+      call: async (_environment, method, params) => {
         const answer = listed(method)
         if (answer) {
           return answer
@@ -68,10 +71,19 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         if (method === 'agent.list') {
           return { agents: chats.map((orcaSessionId) => ({ orcaSessionId })) }
         }
+        // As a pod answers: a chat with no prompt has no tab, so only asking by id finds it.
         if (method === 'agent.launch') {
           launches += 1
-          chats.push(`chat-${launches}`)
+          sessions.push(`chat-${launches}`)
+          if ((params as { prompt?: unknown }).prompt) {
+            chats.push(`chat-${launches}`)
+          }
           return { outcome: { kind: 'structured', sessionId: `chat-${launches}` } }
+        }
+        if (method === 'agent.show' && !sessions.includes((params as { id: string }).id)) {
+          throw Object.assign(new PodSessionError('pod_unreachable', 'no agent'), {
+            remoteCode: 'agent_unknown'
+          })
         }
         return {}
       },
@@ -88,10 +100,10 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
   const log = (): string => readFileSync(join(root, 'log'), 'utf8')
 
   it('makes one pod and one chat for concurrent and repeated opens', async () => {
-    const sessions = service(succeeding())
+    const pods = service(succeeding())
 
-    const [first, second] = await Promise.all([sessions.open(input), sessions.open(input)])
-    const third = await sessions.open(input)
+    const [first, second] = await Promise.all([pods.open(input), pods.open(input)])
+    const third = await pods.open(input)
 
     expect(first).toMatchObject({
       environment: 'orca-k8s-pod-infra-1-devops',

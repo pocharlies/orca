@@ -78,6 +78,8 @@ export const EphemeralVmRuntimeRecordSchema = lazyZodSchema(() =>
     lifecycleLastErrorParams: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
     createdAt: z.number().finite(),
     updatedAt: z.number().finite(),
+    /** The chat a ticket pod opened: one with no prompt yet has no tab there to find it by. */
+    agentSessionId: z.string().min(1).optional(),
     /** Absent only on write-ahead records persisted before `create` returned a result. */
     recipeResult: EphemeralVmRecipeResultSchema.optional()
   })
@@ -120,6 +122,7 @@ export type EphemeralVmRuntimeStatusPatch = {
   sshTargetId?: string | null
   recipeResult?: EphemeralVmRuntimeRecord['recipeResult']
   updatedAt?: number
+  agentSessionId?: string
 }
 
 /** Suspend/resume over IPC: failures come back as values so the code reaches the renderer catalog. */
