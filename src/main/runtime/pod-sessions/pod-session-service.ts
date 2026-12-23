@@ -78,13 +78,23 @@ export class PodSessionService {
     const ids = listEphemeralVmRuntimes(this.deps.userDataPath)
       .map((record) => record.id)
       .filter((id) => POD_SESSION_INSTANCE_ID.exec(id)?.[1] === ticket)
-    return (
-      await Promise.all(
-        ids.map((id) =>
-          this.queued(id, () => releasePod(this.deps, this.record(id), podNameFor(id)))
-        )
-      )
-    ).filter((row) => row !== null)
+    return (await Promise.all(ids.map((id) => this.queued(id, () => this.retire(id))))).filter(
+      (row) => row !== null
+    )
+  }
+
+  /** The ticket's work is over: its pod is suspended, asleep or not, and its tabs come down. */
+  private async retire(id: string): Promise<PodSessionReleaseRow | null> {
+    const row = await releasePod(this.deps, this.record(id), podNameFor(id))
+    const record = this.record(id)
+    if (record && (row ? row.suspended : isDown(record))) {
+      updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podReleased: true })
+      const anchor = record.podWorkspace?.anchorWorktreeId
+      for (const sessionId of anchor ? (record.podChatIds ?? []) : []) {
+        await this.deps.anchors.hideChat(anchor!, sessionId)
+      }
+    }
+    return row
   }
 
   private queued<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -190,6 +200,7 @@ export class PodSessionService {
       const detail = `${resumed.error}\n${stderr}`
       throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
     }
+    updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podReleased: false })
     return await this.connect(podNameFor(id), resumed.runtime, true)
   }
 

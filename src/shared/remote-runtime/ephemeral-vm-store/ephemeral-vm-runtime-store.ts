@@ -169,6 +169,7 @@ export function updateEphemeralVmRuntimeStatus(
     ...(args.agentSessionId ? { agentSessionId: args.agentSessionId } : {}),
     ...(args.podWorkspace ? { podWorkspace: args.podWorkspace } : {}),
     ...(args.podChatIds ? { podChatIds: args.podChatIds } : {}),
+    ...(args.podReleased !== undefined ? { podReleased: args.podReleased } : {}),
     updatedAt: args.updatedAt ?? Date.now()
   })
   writeEphemeralVmRuntimeStore(

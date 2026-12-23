@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import {
+  listEphemeralVmRuntimes,
+  updateEphemeralVmRuntimeStatus
+} from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { PodSessionService, type PodSessionDeps } from './pod-session-service'
 
@@ -240,9 +243,12 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\nsuspended\n')
   })
 
-  it('takes a released pod chat tab down until the pod is used again', async () => {
+  it('keeps the tab of a sleeping pod and takes it down only when the ticket releases it', async () => {
     const pods = service(succeeding(), new Set(), (method) => empty[method])
     await pods.open(input)
+    updateEphemeralVmRuntimeStatus(root, 'INFRA-1-devops', { status: 'suspended' })
+    await pods.showChats()
+    expect([...shown]).toEqual(['chat-1'])
 
     await pods.release('INFRA-1')
     await pods.showChats()
@@ -253,6 +259,7 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
       succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
     )
     await pods.open(input)
+    await pods.showChats()
     expect([...shown]).toEqual(['chat-1'])
   })
 

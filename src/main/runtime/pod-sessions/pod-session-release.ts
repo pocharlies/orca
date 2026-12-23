@@ -58,14 +58,7 @@ export async function releasePod(
   if (!result.ok) {
     return kept(result.error)
   }
-  if (result.skipped) {
-    return kept('The recipe has no suspend step.')
-  }
-  const anchor = record.podWorkspace?.anchorWorktreeId
-  for (const sessionId of anchor ? (record.podChatIds ?? []) : []) {
-    await deps.anchors.hideChat(anchor!, sessionId)
-  }
-  return { environment, suspended: true }
+  return result.skipped ? kept('The recipe has no suspend step.') : { environment, suspended: true }
 }
 
 /** Why the pod must stay up; null only when its Orca listed everything and all of it was empty. */

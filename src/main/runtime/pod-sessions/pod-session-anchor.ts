@@ -4,7 +4,7 @@ import {
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { POD_SESSION_INSTANCE_ID } from '../../../shared/remote-runtime/pod-sessions'
 import { PodWorktreeAnswer } from './pod-session-answers'
-import { podRecord, isDown } from './pod-session-records'
+import { podRecord } from './pod-session-records'
 import { forgetPodRoutes } from './pod-session-routes'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
 
@@ -83,7 +83,7 @@ export async function showPodChats(deps: PodSessionDeps): Promise<void> {
     const anchor = record.podWorkspace?.anchorWorktreeId
     if (anchor && POD_SESSION_INSTANCE_ID.test(record.id)) {
       for (const sessionId of record.podChatIds ?? []) {
-        await (record.status === 'cleaned' || isDown(record)
+        await (record.status === 'cleaned' || record.podReleased
           ? deps.anchors.hideChat(anchor, sessionId)
           : deps.anchors.showChat(anchor, sessionId))
       }
