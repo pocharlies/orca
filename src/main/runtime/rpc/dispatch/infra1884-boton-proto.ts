@@ -1,5 +1,6 @@
 // PROTOTIPO INFRA-1884, no se fusiona: un chat contestado como creado sin agente, para ver qué hace
 // la app oficial. Solo chats de Antigravity en el daemon de pruebas.
+import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
@@ -70,10 +71,46 @@ export async function answerButtonProto(
   emit?: (result: unknown) => void
 ): Promise<{ handled: false } | { handled: true; result: unknown }> {
   const { method } = request
-  if (!method.startsWith('agentSession.') && !method.startsWith('session.tabs.')) {
+  // The official phone's new-tab menu starts chats with agent.launch, not agentSession.create.
+  const launch = method === 'agent.launch' || method === 'agent.launchReplay'
+  if (!launch && !method.startsWith('agentSession.') && !method.startsWith('session.tabs.')) {
     return { handled: false }
   }
   const all = read()
+  if (launch) {
+    const agent = field(params, 'agent')
+    console.log('[proto]', method, String(agent))
+    if (agent === 'gemini') {
+      throw agentSessionRefusalError(
+        'structured_agent_session_unsupported',
+        { reason: 'clientCapabilityMissing' },
+        'Prueba INFRA-1884: este chat no se puede preparar.'
+      )
+    }
+    if (agent !== 'antigravity') {
+      return { handled: false }
+    }
+    const { id } = await context.runtime.showManagedWorktree(
+      String(field(field(params, 'target'), 'worktree')),
+      undefined,
+      { matchFolders: true }
+    )
+    const launched = String(field(params, 'sessionId') ?? randomUUID())
+    write({
+      ...all,
+      [launched]: all[launched] ?? { worktreeId: id, createdAt: Date.now(), queued: [] }
+    })
+    await context.runtime.showRemoteChatTab(id, launched)
+    const tabId = `agent-session:${launched}`
+    const outcome = { kind: 'structured', sessionId: launched, handle: tabId, tabId }
+    const receipt = {
+      mode: 'structured',
+      preferred: 'structured',
+      reason: 'requested',
+      detail: '-'
+    }
+    return { handled: true, result: { outcome, worktreeId: id, receipt } }
+  }
   if (method.startsWith('session.tabs.')) {
     for (const [sessionId, proto] of Object.entries(all)) {
       await context.runtime.showRemoteChatTab(proto.worktreeId, sessionId)
