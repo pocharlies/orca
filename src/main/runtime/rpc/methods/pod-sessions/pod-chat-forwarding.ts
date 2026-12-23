@@ -256,18 +256,9 @@ export async function withPodChats(
   }
 }
 
-const restored = new WeakMap<RpcContext['runtime'], Promise<void>>()
-
-/** A restart drops the tabs of pod chats; the first tab read after it puts them back. */
-export function restorePodTabs(runtime: RpcContext['runtime']): Promise<void> {
-  let pending = restored.get(runtime)
-  if (!pending) {
-    // This server's own restore goes first: run after, it rebuilds the lists and drops them.
-    pending = runtime
-      .restoreStructuredAgentSessionTabs()
-      .then(() => podSessions(runtime).showChats())
-    restored.set(runtime, pending)
-    pending.catch(() => restored.delete(runtime))
-  }
-  return pending
+/** Pod chat tabs live only in memory and this server's own rebuilds drop them: every tab read puts them back. */
+export async function restorePodTabs(runtime: RpcContext['runtime']): Promise<void> {
+  // This server's restore goes first: run after, it rebuilds the lists without them.
+  await runtime.restoreStructuredAgentSessionTabs()
+  podSessions(runtime).showChats()
 }

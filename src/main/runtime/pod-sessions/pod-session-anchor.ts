@@ -78,10 +78,13 @@ export async function keepPodChats(
   }
 }
 
-export async function showPodChats(deps: PodSessionDeps): Promise<void> {
+export function showPodChats(deps: PodSessionDeps): void {
   for (const record of listEphemeralVmRuntimes(deps.userDataPath)) {
-    if (record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)) {
-      await keepPodChats(deps, record.id, [])
+    const anchor = record.podWorkspace?.anchorWorktreeId
+    if (anchor && record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)) {
+      for (const sessionId of record.podChatIds ?? []) {
+        deps.anchors.showChat(anchor, sessionId)
+      }
     }
   }
 }

@@ -125,9 +125,9 @@ export class PodSessionService {
     }
   }
 
-  /** Puts every ticket pod's chats back as tabs, which a restart of this server drops. */
-  showChats(): Promise<void> {
-    return showPodChats(this.deps)
+  /** Puts every ticket pod's chats back as tabs. */
+  showChats(): void {
+    showPodChats(this.deps)
   }
 
   /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */
