@@ -14,7 +14,8 @@ const pod: PodRoute = {
   podWorktreeId: 'pod::/home/orca/repo',
   sessionIds: new Set(['chat-1']),
   down: false,
-  shared: false
+  shared: false,
+  providerSessionIds: new Set()
 }
 
 const forward = { kind: 'forward', pod, sessionId: 'chat-1' }

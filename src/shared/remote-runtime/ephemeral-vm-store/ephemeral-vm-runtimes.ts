@@ -93,6 +93,8 @@ export const EphemeralVmRuntimeRecordSchema = lazyZodSchema(() =>
     podWorkspace: EphemeralVmPodWorkspaceSchema.optional(),
     /** Every chat of the pod, so it can be listed and reopened while the pod is off. */
     podChatIds: z.array(z.string().min(1)).optional(),
+    /** Provider conversations of those chats, so a resume of one goes back to the pod. */
+    podProviderSessions: z.array(z.string().min(1)).optional(),
     /** The ticket's work ended: its chats have no tab until the pod is used again. */
     podReleased: z.boolean().optional(),
     /** Absent only on write-ahead records persisted before `create` returned a result. */
@@ -141,6 +143,7 @@ export type EphemeralVmRuntimeStatusPatch = {
   podWorkspace?: EphemeralVmRuntimeRecord['podWorkspace']
   podChatIds?: string[]
   podReleased?: boolean
+  podProviderSessions?: string[]
 }
 
 /** Suspend/resume over IPC: failures come back as values so the code reaches the renderer catalog. */

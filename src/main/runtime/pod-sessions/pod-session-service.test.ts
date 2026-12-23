@@ -184,14 +184,17 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\n')
   })
 
-  it('suspends a pod only when every list came back empty', async () => {
-    const sessions = service(succeeding(), new Set(), (method) => empty[method])
+  it('suspends an idle pod and remembers its conversations for a later resume', async () => {
+    const sessions = service(succeeding(), new Set(), (method) =>
+      method === 'aiVault.listSessions' ? { sessions: [{ sessionId: 'kept' }] } : empty[method]
+    )
     await sessions.open({ ...input, noChat: true })
 
     expect(await sessions.release('INFRA-1')).toEqual([
       { environment: 'orca-k8s-pod-infra-1-devops', suspended: true }
     ])
     expect(log()).toBe('created\nsuspended\n')
+    expect(listEphemeralVmRuntimes(root)[0].podProviderSessions).toEqual(['kept'])
   })
 
   it('lists every chat and every active worker of a pod', async () => {

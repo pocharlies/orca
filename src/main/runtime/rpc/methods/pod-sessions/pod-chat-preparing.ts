@@ -15,6 +15,7 @@ import { structuredAgentSessionSubscriptionId } from '../structured-sessions/sub
 import { beginPodChat, podChatWorkspace } from './pod-chat-begin'
 import { isPersonsNewChat } from './pod-chat-callers'
 import { answerFromPod, streamFromPod } from './pod-chat-forwarding'
+import { answerResumeOrFork } from './pod-chat-resume'
 import { attached, cursor, page, PREPARING, queuedMessages } from './pod-chat-preparing-view'
 import { podSessions } from './pod-sessions'
 
@@ -210,6 +211,10 @@ export async function answerPreparingChat(
   }
   if (!method.startsWith('agentSession.') || method === 'agentSession.unsubscribe') {
     return UNHANDLED
+  }
+  const resumed = await answerResumeOrFork(request, params, context)
+  if (resumed.handled) {
+    return resumed
   }
   if (method === 'agentSession.createSupport') {
     return await answerCreate(method, params, context)

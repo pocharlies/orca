@@ -78,7 +78,7 @@ export class PodSessionService {
   private readonly queues = new Map<string, Promise<unknown>>()
   private readonly preparing = new Set<string>()
 
-  constructor(private readonly deps: PodSessionDeps) {}
+  constructor(readonly deps: PodSessionDeps) {}
 
   open(input: PodSessionOpenInput): Promise<PodSessionOpenResult> {
     const id = `${input.ticket}-${input.role}`

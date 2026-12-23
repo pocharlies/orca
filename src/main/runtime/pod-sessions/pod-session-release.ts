@@ -5,6 +5,7 @@ import {
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import { suspendEphemeralVmRuntime } from '../../ephemeral-vm/runtime-service'
 import { PodListAnswer, PodWorkersAnswer } from './pod-session-answers'
+import { notePodConversations } from './pod-provider-sessions'
 import type { PodSessionDeps } from './pod-session-service'
 
 const CALL_TIMEOUT_MS = 30_000
@@ -44,6 +45,7 @@ export async function releasePod(
   if (active) {
     return kept(active)
   }
+  await notePodConversations(deps, record.id, environment)
   const { repoPath } = record
   const recipe = record.recipe ?? (repoPath ? await deps.resolveRecipe(repoPath) : null)
   if (!repoPath || !recipe) {

@@ -23,6 +23,7 @@ export type PodRoute = {
   sessionIds: ReadonlySet<string>
   down: boolean
   shared: boolean
+  providerSessionIds: ReadonlySet<string>
 }
 
 export function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRoute[] {
@@ -36,7 +37,8 @@ export function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRout
             podWorktreeId: record.podWorkspace.podWorktreeId,
             sessionIds: new Set(record.podChatIds),
             down: record.status === 'suspended' || record.status === 'resume_failed',
-            shared: record.podWorkspace.shared === true
+            shared: record.podWorkspace.shared === true,
+            providerSessionIds: new Set(record.podProviderSessions)
           }
         ]
       : []

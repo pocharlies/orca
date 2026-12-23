@@ -49,6 +49,21 @@ export abstract class OrcaRuntimeWithStructuredResumeFolderCheck extends Structu
       })
     }
   }
+  /** Whether this host has the conversation a resume names. */
+  async hasStructuredResumeTranscript(
+    worktreeSelector: string,
+    agent: StructuredAgentId,
+    providerSessionId: string
+  ): Promise<boolean> {
+    return await this.findStructuredResumeTranscript(
+      worktreeSelector,
+      agent,
+      providerSessionId
+    ).then(
+      (found) => found !== null,
+      () => false
+    )
+  }
   /** Create's other-folder refusal for a resume, asked before a client closes the terminal running
    *  the conversation. Finds the transcript as create does; anything else is left to create. */
   async assertStructuredAdoptionFolder(
