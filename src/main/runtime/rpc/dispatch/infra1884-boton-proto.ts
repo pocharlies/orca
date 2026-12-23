@@ -2,6 +2,7 @@
 // la app oficial. Solo chats de Antigravity en el daemon de pruebas.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import { getAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import { field } from '../../pod-sessions/pod-session-routes'
 import type { RpcContext, RpcRequest } from '../core'
@@ -87,6 +88,15 @@ export async function answerButtonProto(
   if (sessionId && (create || proto)) {
     console.log('[proto]', method, sessionId.slice(0, 8))
   }
+  // Architect test 2: does a refused create open a local terminal in the official app?
+  if (method === 'agentSession.create' && field(params, 'agent') === 'gemini') {
+    console.log('[proto] refuse', sessionId.slice(0, 8))
+    throw agentSessionRefusalError(
+      'structured_agent_session_unsupported',
+      { reason: 'clientCapabilityMissing' },
+      'Prueba INFRA-1884: este chat no se puede preparar.'
+    )
+  }
   if (create) {
     if (!proto) {
       const { id } = await context.runtime.showManagedWorktree(
@@ -98,11 +108,27 @@ export async function answerButtonProto(
       write({ ...all, [sessionId]: proto })
     }
     await context.runtime.showRemoteChatTab(proto.worktreeId, sessionId)
+    const first = field(params, 'firstMessage')
+    const firstId = field(first, 'clientMessageId')
     const value = {
       sessionId,
       fence: 1,
       page: page(sessionId, proto),
-      unconfirmedClientMessageIds: []
+      unconfirmedClientMessageIds: [],
+      ...(typeof firstId === 'string'
+        ? {
+            firstMessage: {
+              clientMessageId: firstId,
+              fence: 1,
+              payloadFingerprint: 'proto',
+              dispatchState: 'pending',
+              providerItemId: null,
+              reason: null,
+              submittedAt: proto.createdAt,
+              resolvedAt: null
+            }
+          }
+        : {})
     }
     return { handled: true, result: { ok: true, replayed: false, fence: 1, cursor, value } }
   }
