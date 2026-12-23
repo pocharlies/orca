@@ -69,7 +69,7 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
           return answer
         }
         if (method === 'agent.list') {
-          return { agents: chats.map((orcaSessionId) => ({ orcaSessionId })) }
+          return { agents: chats.map((orcaSessionId) => ({ orcaSessionId, kind: 'chat' })) }
         }
         // As a pod answers: a chat with no prompt has no tab, so only asking by id finds it.
         if (method === 'agent.launch') {
@@ -115,6 +115,16 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(third.sessionReused).toBe(true)
     expect(launches).toBe(1)
     expect(log()).toBe('created\n')
+  })
+
+  it("never takes a worker's terminal agent for the pod's chat", async () => {
+    const pods = service(succeeding(), new Set(), (method) =>
+      method === 'agent.list'
+        ? { agents: [{ orcaSessionId: 'worker', kind: 'terminal' }] }
+        : undefined
+    )
+
+    expect(await pods.open(input)).toMatchObject({ orcaSessionId: 'chat-1', sessionReused: false })
   })
 
   const empty: Record<string, Record<string, unknown>> = {

@@ -3,14 +3,17 @@ import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { unreachable } from './pod-session-release'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
 
-type PodAgents = { agents?: { orcaSessionId?: string | null; state?: string }[] }
+type PodAgents = { agents?: { orcaSessionId?: string | null; kind?: string }[] }
 
 const CALL_TIMEOUT_MS = 30_000
 const LAUNCH_TIMEOUT_MS = 180_000
 
 export async function openChats(deps: PodSessionDeps, environment: string): Promise<string[]> {
   const list = (await deps.call(environment, 'agent.list', {}, CALL_TIMEOUT_MS)) as PodAgents
-  return (list.agents ?? []).flatMap((agent) => (agent.orcaSessionId ? [agent.orcaSessionId] : []))
+  // The list also carries the terminal agents of workers, which are never the pod's chat.
+  return (list.agents ?? []).flatMap((agent) =>
+    agent.kind === 'chat' && agent.orcaSessionId ? [agent.orcaSessionId] : []
+  )
 }
 
 async function hasChat(

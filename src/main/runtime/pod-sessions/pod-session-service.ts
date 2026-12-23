@@ -243,7 +243,7 @@ export class PodSessionService {
     } else if (record?.status === 'running') {
       const chats = await openChats(this.deps, environment).catch(() => null)
       if (chats) {
-        orcaSessionId = chats[0] ?? record.agentSessionId ?? null
+        orcaSessionId = record.agentSessionId ?? chats[0] ?? null
         state = chats.length > 0 ? 'live' : 'idle'
       }
     }
