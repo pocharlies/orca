@@ -173,6 +173,15 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(listEphemeralVmRuntimes(root)).toEqual([])
   })
 
+  it.each([
+    'el pod orca-k8s-pod-x no quedó PodScheduled',
+    'no cabe otra sesión en el nodo sauvage: 16 de 16; duerme o cierra una'
+  ])('reports no capacity for "%s"', async (reason) => {
+    const pods = service(`echo 'orca-pods: ${reason}' >&2; exit 1`)
+
+    await expect(pods.open(input)).rejects.toMatchObject({ code: 'pod_no_capacity' })
+  })
+
   it('never destroys a pod this Orca already had paired', async () => {
     const sessions = service(
       `echo 'el pod ya es de otro rol' >&2; exit 1`,

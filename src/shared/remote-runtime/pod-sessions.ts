@@ -30,7 +30,12 @@ export function classifyPodRecipeFailure(detail: string): PodSessionErrorCode {
   if (/cuenta Jira|jira\.accounts|JIRA_CUENTA/i.test(detail)) {
     return 'pod_role_without_jira_account'
   }
-  if (/Insufficient |Unschedulable|FailedScheduling|a tope|ya tiene \d+ de \d+/i.test(detail)) {
+  // A full node: the recipe's own limits, or a pod no node took (its events can be empty).
+  if (
+    /Insufficient |Unschedulable|FailedScheduling|no quedó PodScheduled|no cabe otra sesión|ya tiene \d+ de \d+/i.test(
+      detail
+    )
+  ) {
     return 'pod_no_capacity'
   }
   return 'pod_start_failed'
