@@ -104,8 +104,12 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         ensure: async (_repoId, name, current) => current ?? `repo::/anchors/${name}`,
         setParent: async () => {},
         hosts: async (sessionId) => sessionId.startsWith('local-'),
-        showChat: (_worktreeId, sessionId) => shown.add(sessionId),
-        hideChat: (sessionId) => shown.delete(sessionId)
+        showChat: async (_worktreeId, sessionId) => {
+          shown.add(sessionId)
+        },
+        hideChat: async (_worktreeId, sessionId) => {
+          shown.delete(sessionId)
+        }
       },
       wait: async () => {}
     }

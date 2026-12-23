@@ -37,6 +37,8 @@ import type { TerminalProcessInspection as PtyProcessInspection } from '../../..
 import type { MainSessionTabRows } from '../layout/main-session-tab-rows'
 import { isReopenedChatTabId } from '../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
 import { windowOwns } from '../person/person-workspace-target'
+import { mobileChatTabId } from './agent-session-tab-identity'
+import { chatTabId } from './agent-session-tab-layout'
 
 export type AgentLaunchScope = Parameters<
   OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce['getAgentLaunchPlatformForWorkspace']
@@ -191,6 +193,20 @@ export abstract class OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce exten
         saved: input.placedByWindow ? [] : [{ worktreeId: input.workspaceId, tabId }]
       }
     })
+  }
+
+  /** A chat another Orca holds (a ticket pod's) as a tab of a workspace here. Saved, because
+   *  desktops draw the saved layout and not the tab lists. */
+  showRemoteChatTab(workspaceId: string, sessionId: string): Promise<boolean> {
+    const chat = { workspaceId, sessionId, agent: 'claude' as const, activate: false }
+    this.projectStructuredAgentSessionTab(chat)
+    return this.saveWindowlessAgentSessionTab(workspaceId, chat)
+  }
+
+  hideRemoteChatTab(workspaceId: string, sessionId: string): Promise<void> {
+    this.retireStructuredAgentSessionTabFromSnapshot(sessionId, mobileChatTabId(sessionId))
+    const close = { close: sessionId, tabId: chatTabId(sessionId) }
+    return this.changeWindowlessChatTabs(workspaceId, [close])
   }
 
   /** The caller owns the store write; this publishes only its current raw surface. */

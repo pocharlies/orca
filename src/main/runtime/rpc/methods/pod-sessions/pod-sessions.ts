@@ -21,7 +21,6 @@ import { isActiveWorker } from '../../../pod-sessions/pod-session-release'
 import { PodSessionService, type PodSessionDeps } from '../../../pod-sessions/pod-session-service'
 import { OWNER_RPC_CALLER_SCOPE } from '../../callers/rpc-caller-scope'
 import { defineMethod, type RpcContext } from '../../core'
-import { mobileChatTabId } from '../../../session-tabs/chat/agent-session-tab-identity'
 
 const WORKER_ROWS = 500
 
@@ -125,16 +124,10 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
                 error.code === AGENT_CONVERSATION_REFUSAL_CODES.unknown
               )
           ),
-      showChat: (worktreeId, sessionId) =>
-        runtime.projectStructuredAgentSessionTab({
-          workspaceId: worktreeId,
-          sessionId,
-          agent: 'claude',
-          activate: false
-        }),
-      hideChat: (sessionId) => {
-        runtime.retireStructuredAgentSessionTabFromSnapshot(sessionId, mobileChatTabId(sessionId))
-      }
+      showChat: async (worktreeId, sessionId) => {
+        await runtime.showRemoteChatTab(worktreeId, sessionId)
+      },
+      hideChat: (worktreeId, sessionId) => runtime.hideRemoteChatTab(worktreeId, sessionId)
     },
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   }

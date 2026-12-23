@@ -259,11 +259,11 @@ export async function withPodChats(
   }
 }
 
-/** Pod chat tabs live only in memory and this server's own rebuilds drop them: every tab read puts them back. */
+/** This server's own tab rebuilds drop pod chats: every tab read puts them back. */
 export async function restorePodTabs(runtime: RpcContext['runtime']): Promise<void> {
   // This server's restore goes first: run after, it rebuilds the lists without them.
   await runtime.restoreStructuredAgentSessionTabs()
-  podSessions(runtime).showChats()
+  await podSessions(runtime).showChats()
 }
 
 /** The app closes a chat by its tab: a pod chat's is closed in its pod, never only here.

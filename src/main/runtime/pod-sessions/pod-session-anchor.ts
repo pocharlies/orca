@@ -73,16 +73,19 @@ export async function keepPodChats(
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podChatIds: chats })
   forgetPodRoutes()
   for (const sessionId of chats) {
-    deps.anchors.showChat(record.podWorkspace.anchorWorktreeId, sessionId)
+    await deps.anchors.showChat(record.podWorkspace.anchorWorktreeId, sessionId)
   }
 }
 
-export function showPodChats(deps: PodSessionDeps): void {
+/** A destroyed pod's chats leave their saved tabs behind: those are taken down. */
+export async function showPodChats(deps: PodSessionDeps): Promise<void> {
   for (const record of listEphemeralVmRuntimes(deps.userDataPath)) {
     const anchor = record.podWorkspace?.anchorWorktreeId
-    if (anchor && record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)) {
+    if (anchor && POD_SESSION_INSTANCE_ID.test(record.id)) {
       for (const sessionId of record.podChatIds ?? []) {
-        deps.anchors.showChat(anchor, sessionId)
+        await (record.status === 'cleaned'
+          ? deps.anchors.hideChat(anchor, sessionId)
+          : deps.anchors.showChat(anchor, sessionId))
       }
     }
   }

@@ -50,8 +50,8 @@ export type PodSessionDeps = {
     setParent(worktreeId: string, parent: string): Promise<void>
     /** Whether a chat or agent of this id is this server's own, or it cannot tell. */
     hosts(sessionId: string): Promise<boolean>
-    showChat(worktreeId: string, sessionId: string): void
-    hideChat(sessionId: string): void
+    showChat(worktreeId: string, sessionId: string): Promise<void>
+    hideChat(worktreeId: string, sessionId: string): Promise<void>
   }
   wait(ms: number): Promise<void>
 }
@@ -126,8 +126,8 @@ export class PodSessionService {
   }
 
   /** Puts every ticket pod's chats back as tabs. */
-  showChats(): void {
-    showPodChats(this.deps)
+  showChats(): Promise<void> {
+    return showPodChats(this.deps)
   }
 
   /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */
@@ -167,7 +167,10 @@ export class PodSessionService {
     return this.queued(id, async () => {
       const chats = this.record(id)?.podChatIds?.filter((chat) => chat !== sessionId) ?? []
       updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podChatIds: chats })
-      this.deps.anchors.hideChat(sessionId)
+      const anchor = this.record(id)?.podWorkspace?.anchorWorktreeId
+      if (anchor) {
+        await this.deps.anchors.hideChat(anchor, sessionId)
+      }
       await releasePod(this.deps, this.record(id), podNameFor(id))
     })
   }
