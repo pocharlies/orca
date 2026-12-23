@@ -17,6 +17,13 @@ export function unreachable(environment: string, error: unknown): PodSessionErro
   )
 }
 
+export async function answers(deps: PodSessionDeps, environment: string): Promise<boolean> {
+  return await deps
+    .call(environment, 'status.get', undefined, CALL_TIMEOUT_MS)
+    .then(() => true)
+    .catch(() => false)
+}
+
 export function isActiveWorker(dispatchStatus: string | undefined): boolean {
   return dispatchStatus === 'pending' || dispatchStatus === 'dispatched'
 }

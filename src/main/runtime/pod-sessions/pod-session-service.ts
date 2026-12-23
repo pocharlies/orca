@@ -25,11 +25,12 @@ import {
 import { discardPodChat, handOffPodChat } from './pod-chat-handoff'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
-import { placePod, showPodChats } from './pod-session-anchor'
+import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
+import { notePodConversations } from './pod-provider-sessions'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import { isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podRows } from './pod-session-rows'
-import { releasePod, unreachable } from './pod-session-release'
+import { answers, releasePod, unreachable } from './pod-session-release'
 import type { PodWorkspaceRevision } from './pod-workspace-revision'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
@@ -194,30 +195,42 @@ export class PodSessionService {
 
   /** Resumes a suspended pod before one of its chats is used. */
   wake(id: string): Promise<void> {
-    return this.queued(id, async () => {
-      const record = this.record(id)
-      if (!record || !isDown(record) || !record.repoPath) {
-        return
-      }
-      const recipe = record.recipe ?? (await this.deps.resolveRecipe(record.repoPath))
-      if (!recipe) {
-        throw new PodSessionError(
-          'pod_repo_without_recipe',
-          `${record.repoPath} has no pod recipe.`
-        )
-      }
-      this.preparing.add(id)
-      try {
-        await this.resume(id, record.repoPath, recipe)
-      } finally {
-        this.preparing.delete(id)
-      }
-    })
+    return this.queued(id, () => this.wakeNow(id))
+  }
+
+  private async wakeNow(id: string): Promise<void> {
+    const record = this.record(id)
+    if (!record || !isDown(record) || !record.repoPath) {
+      return
+    }
+    const recipe = record.recipe ?? (await this.deps.resolveRecipe(record.repoPath))
+    if (!recipe) {
+      throw new PodSessionError('pod_repo_without_recipe', `${record.repoPath} has no pod recipe.`)
+    }
+    this.preparing.add(id)
+    try {
+      await this.resume(id, record.repoPath, recipe)
+    } finally {
+      this.preparing.delete(id)
+    }
+  }
+
+  /** A chat opened again from history: its tab is shown at once and the pod brought up behind
+   *  it; calls to the chat queue after this and find it ready. */
+  async reopen(id: string, sessionId: string): Promise<void> {
+    updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podReleased: false })
+    await keepPodChats(this.deps, id, [sessionId])
+    void this.queued(id, async () => {
+      await this.wakeNow(id)
+      await this.deps.call(podNameFor(id), 'agentSession.reveal', { sessionId }, CALL_TIMEOUT_MS)
+    }).catch((error: unknown) => console.warn('[pod-sessions] chat not reopened', id, error))
   }
 
   /** A chat closed from a client: forget it, then release the pod if nothing else runs there. */
   closed(id: string, sessionId: string): Promise<void> {
     return this.queued(id, async () => {
+      // Its history row is read while the chat is still counted as the pod's.
+      await notePodConversations(this.deps, id, podNameFor(id))
       const chats = this.record(id)?.podChatIds?.filter((chat) => chat !== sessionId) ?? []
       updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podChatIds: chats })
       const anchor = this.record(id)?.podWorkspace?.anchorWorktreeId
@@ -268,7 +281,7 @@ export class PodSessionService {
     }
     // A refused suspend leaves the pod up, so it is reused like a running one.
     const up = prior?.status === 'running' || prior?.status === 'suspend_failed'
-    if (prior && up && paired && (await this.answers(name))) {
+    if (prior && up && paired && (await answers(this.deps, name))) {
       return { environment: name, projectRoot: projectRootOf(prior), reused: true }
     }
     const started = await provisionEphemeralVmRuntime({
@@ -326,12 +339,5 @@ export class PodSessionService {
         await this.deps.wait(5000)
       }
     }
-  }
-
-  private async answers(environment: string): Promise<boolean> {
-    return await this.deps
-      .call(environment, 'status.get', undefined, CALL_TIMEOUT_MS)
-      .then(() => true)
-      .catch(() => false)
   }
 }

@@ -44,6 +44,17 @@ export async function answerTicketPod(
       return answer
     }
   }
+  if (
+    ['orchestration.partyLocation', 'orchestration.partyOpen', 'agentSession.reveal'].includes(
+      method
+    )
+  ) {
+    const reopen = await import('../methods/pod-sessions/pod-chat-reopen')
+    const answer = await reopen.answerChatReopen(method, params, context)
+    if (answer.handled) {
+      return answer
+    }
+  }
   const tabs = method.startsWith('session.tabs.')
   const folder =
     startSelector(method, params) ??
