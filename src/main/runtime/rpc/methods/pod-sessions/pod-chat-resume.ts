@@ -89,6 +89,10 @@ export async function answerResumeOrFork(
       'This conversation is neither on this server nor in a ticket pod.'
     )
   }
+  // It spends the pod's credential and wakes it: only a person asks for that.
+  if (!isPersonsNewChat(context)) {
+    throw new Error('Only a person, from an Orca app, can resume or fork a ticket pod chat.')
+  }
   if (method === 'agentSession.createSupport') {
     return { handled: true, result: { supported: true } }
   }

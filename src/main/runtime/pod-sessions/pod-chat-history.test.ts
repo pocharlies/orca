@@ -14,6 +14,9 @@ const row = (sessionId: string, title: string) => ({
   sessionId: title,
   title,
   updatedAt: null,
+  modifiedAt: '2026-01-01T00:00:00.000Z',
+  antigravityArtifactPath: '/etc/passwd',
+  accountHome: null,
   structuredSession: { sessionId, workspaceId: 'pod::/repo' }
 })
 
@@ -26,4 +29,6 @@ it("keeps a pod's own chats across saves and never one it merely names", () => {
     readFileSync(join(userData, 'pod-chat-history.json'), 'utf8')
   )
   expect(kept.map((entry) => entry.sessionId)).toEqual(['a', 'b'])
+  // A pod's paths and accounts never become this server's.
+  expect(JSON.stringify(kept)).not.toMatch(/antigravityArtifactPath|accountHome/)
 })

@@ -132,7 +132,7 @@ export async function handOffPodChat(
     }
     console.warn('[pod-sessions] chat did not start', instanceId, error)
     // A pod that was never asked for the chat holds nothing; one that was may hold it.
-    if (!entry()?.podCreate && !existingPod) {
+    if (!entry()?.podCreate && !existingPod && !otherChats(deps, sessionId, instanceId).any) {
       await destroyPod(deps, instanceId)
     }
     save({ error: error instanceof Error ? error.message : String(error) })
@@ -164,7 +164,7 @@ export function resumePodChats(
 /** A chat closed before its pod took it: nothing of it survives. */
 export async function discardPodChat(deps: PodSessionDeps, sessionId: string): Promise<void> {
   const start = podChatStart(deps.userDataPath, sessionId)
-  if (start?.existingPod) {
+  if (start && (start.existingPod || otherChats(deps, sessionId, start.instanceId).any)) {
     return await leavePod(deps, start)
   }
   if (start && (await destroyPod(deps, start.instanceId))) {
@@ -187,7 +187,23 @@ async function leavePod(deps: PodSessionDeps, start: PodChatStart): Promise<void
   })
   forgetPodRoutes()
   savePodChatStart(deps.userDataPath, sessionId, null)
-  await releasePod(deps, podRecord(deps.userDataPath, instanceId), environment)
+  // Suspending under a chat still on its way in would fail its start.
+  if (!otherChats(deps, sessionId, instanceId).preparing) {
+    await releasePod(deps, podRecord(deps.userDataPath, instanceId), environment)
+  }
+}
+
+/** Whether other chats are in the pod, or on their way in. */
+function otherChats(
+  deps: PodSessionDeps,
+  sessionId: string,
+  instanceId: string
+): { any: boolean; preparing: boolean } {
+  const preparing = listPodChatStarts(deps.userDataPath).some(
+    (start) => start.instanceId === instanceId && start.sessionId !== sessionId && !start.cancelled
+  )
+  const held = podRecord(deps.userDataPath, instanceId)?.podChatIds ?? []
+  return { preparing, any: preparing || held.some((chat) => chat !== sessionId) }
 }
 
 /** False when the pod may still exist, so whoever owns it is kept to try again. */

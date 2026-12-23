@@ -4,22 +4,45 @@ import { z } from 'zod'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
 import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
-import type { AiVaultSession } from '../../../shared/ai-vault/contracts/ai-vault-types'
+import {
+  AI_VAULT_AGENTS,
+  type AiVaultSession
+} from '../../../shared/ai-vault/contracts/ai-vault-types'
 import { splitWorktreeIdForFilesystem } from '../../../shared/worktree/id'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 
 // The history rows of pod chats, kept here: a sleeping or closed one is listed by nobody else.
+// Only these fields of a pod's row are kept: its paths and accounts must not reach this server.
 const EntrySchema = lazyZodSchema(() =>
   z.object({
     instanceId: z.string().min(1),
     sessionId: z.string().min(1),
     anchorWorktreeId: z.string().min(1),
-    row: z.looseObject({
-      id: z.string(),
-      agent: z.string(),
+    row: z.object({
+      agent: z.enum(AI_VAULT_AGENTS),
       sessionId: z.string(),
       title: z.string(),
-      updatedAt: z.string().nullable()
+      titleKind: z.enum(['named', 'fallback']).optional(),
+      branch: z.string().nullable().default(null),
+      model: z.string().nullable().default(null),
+      createdAt: z.string().nullable().default(null),
+      updatedAt: z.string().nullable(),
+      modifiedAt: z.string(),
+      messageCount: z.number().default(0),
+      totalTokens: z.number().default(0),
+      previewMessages: z
+        .array(
+          z.object({
+            role: z.enum(['user', 'assistant', 'system', 'tool', 'unknown']),
+            text: z.string(),
+            timestamp: z.string().nullable()
+          })
+        )
+        .default([]),
+      previewMessagesTruncated: z.boolean().optional(),
+      lastUserPrompt: z.string().nullable().optional(),
+      queuedMessageCount: z.number().default(0),
+      subagentTranscriptCount: z.number().default(0)
     })
   })
 )
@@ -92,10 +115,9 @@ export function listPodChatHistory(userDataPath: string): PodChatHistoryEntry[] 
 /** An entry as a row of this server's history, under its local workspace. */
 export function podHistoryRow(entry: PodChatHistoryEntry): AiVaultSession {
   const workspace = splitWorktreeIdForFilesystem(entry.anchorWorktreeId)
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a row the pod's Orca built, its fields this server reads checked above
-  const row = entry.row as unknown as AiVaultSession
   return {
-    ...row,
+    ...entry.row,
+    subagent: null,
     id: `pod:${entry.instanceId}:${entry.sessionId}`,
     executionHostId: LOCAL_EXECUTION_HOST_ID,
     cwd: workspace?.worktreePath ?? null,
