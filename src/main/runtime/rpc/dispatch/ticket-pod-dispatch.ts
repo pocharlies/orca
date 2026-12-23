@@ -7,6 +7,7 @@ import {
   startSelector
 } from '../../pod-sessions/pod-session-routes'
 import type { RpcContext, RpcRequest } from '../core'
+import { answerButtonProto } from './infra1884-boton-proto'
 
 // What reads or changes a workspace's folder: a pod's local one holds none of the ticket's work.
 const FOLDER_METHODS =
@@ -21,6 +22,10 @@ export async function answerTicketPod(
   emit?: (result: unknown) => void
 ): Promise<{ handled: false } | { handled: true; result: unknown }> {
   const { method } = request
+  const proto = await answerButtonProto(request, params, context, emit)
+  if (proto.handled) {
+    return proto
+  }
   // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
   if (emit && method === 'agentSession.subscribeStatus') {
     const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
