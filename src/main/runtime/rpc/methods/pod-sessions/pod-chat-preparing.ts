@@ -17,6 +17,7 @@ import { isPersonsNewChat } from './pod-chat-callers'
 import { answerFromPod, streamFromPod } from './pod-chat-forwarding'
 import { answerResumeOrFork } from './pod-chat-resume'
 import { attached, cursor, page, PREPARING, queuedMessages } from './pod-chat-preparing-view'
+import { answerWakingChat } from './pod-chat-waking'
 import { podSessions } from './pod-sessions'
 
 type Answer = { handled: false } | { handled: true; result: unknown }
@@ -225,6 +226,10 @@ export async function answerPreparingChat(
     : (field(params, 'sessionId') ?? field(field(params, 'envelope'), 'sessionId'))
   const start = typeof sessionId === 'string' ? podChatStart(userData(), sessionId) : undefined
   if (!start) {
+    const waking = answerWakingChat(request, params, context, emit)
+    if (waking.handled) {
+      return waking
+    }
     // A create retried after the handoff is the pod's chat, never a second one.
     const route =
       method === 'agentSession.create'

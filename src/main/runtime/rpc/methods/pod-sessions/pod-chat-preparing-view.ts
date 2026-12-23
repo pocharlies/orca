@@ -56,7 +56,7 @@ function openingItem(start: PodChatStart): AgentSessionHistoryPage['items'] {
     : []
 }
 
-export function page(start: PodChatStart): AgentSessionHistoryPage {
+export function page(start: PodChatStart, text = note(start)): AgentSessionHistoryPage {
   const at = cursor(start)
   return {
     sessionId: start.sessionId,
@@ -70,7 +70,7 @@ export function page(start: PodChatStart): AgentSessionHistoryPage {
         revision: at.sequence,
         sequence: at.sequence,
         observedAt: start.createdAt,
-        body: { kind: 'status', text: note(start) }
+        body: { kind: 'status', text }
       }
     ],
     removedItemIds: [],
@@ -83,11 +83,11 @@ export function page(start: PodChatStart): AgentSessionHistoryPage {
   }
 }
 
-export function attached(start: PodChatStart, replayed: boolean): unknown {
+export function attached(start: PodChatStart, replayed: boolean, text?: string): unknown {
   const value: AgentSessionAttachResult = {
     sessionId: start.sessionId,
     fence: 1,
-    page: page(start),
+    page: page(start, text),
     unconfirmedClientMessageIds: []
   }
   const first = field(start.firstMessage, 'clientMessageId')
