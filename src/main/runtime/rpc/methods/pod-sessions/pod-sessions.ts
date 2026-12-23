@@ -1,4 +1,3 @@
-import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { AGENT_CONVERSATION_REFUSAL_CODES } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
@@ -22,6 +21,7 @@ import { isActiveWorker } from '../../../pod-sessions/pod-session-release'
 import { PodSessionService, type PodSessionDeps } from '../../../pod-sessions/pod-session-service'
 import { OWNER_RPC_CALLER_SCOPE } from '../../callers/rpc-caller-scope'
 import { defineMethod, type RpcContext } from '../../core'
+import { mobileChatTabId } from '../../../session-tabs/chat/agent-session-tab-identity'
 
 const WORKER_ROWS = 500
 
@@ -133,10 +133,7 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
           activate: false
         }),
       hideChat: (sessionId) => {
-        runtime.retireStructuredAgentSessionTabFromSnapshot(
-          sessionId,
-          structuredAgentSessionTabId(sessionId)
-        )
+        runtime.retireStructuredAgentSessionTabFromSnapshot(sessionId, mobileChatTabId(sessionId))
       }
     },
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
