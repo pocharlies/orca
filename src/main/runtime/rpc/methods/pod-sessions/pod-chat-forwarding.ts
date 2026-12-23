@@ -12,7 +12,7 @@ import {
   type PodRoute
 } from '../../../pod-sessions/pod-session-routes'
 import { PodAgentRowsAnswer } from '../../../pod-sessions/pod-session-answers'
-import type { RpcContext } from '../../core'
+import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
 import { podSessions } from './pod-sessions'
 
@@ -44,16 +44,19 @@ const fromPod = (pod: PodRoute, result: unknown): unknown =>
 
 export async function answerFromPod(
   route: PodCallRoute,
-  method: string,
+  request: RpcRequest,
   params: unknown,
   context: RpcContext
 ): Promise<unknown> {
   const pod = await reach(route, context)
+  const { method, orchestrationRequestId, orchestrationContractVersion } = request
   const response = await createOrchestrationEnvironmentTransport().call(
     pod.environment,
     method,
     toPod(pod, params),
-    method === 'agent.wait' ? WAIT_TIMEOUT_MS : CALL_TIMEOUT_MS
+    method === 'agent.wait' ? WAIT_TIMEOUT_MS : CALL_TIMEOUT_MS,
+    // The pod keeps the receipt of a keyed write, so a retry is not sent twice.
+    { orchestrationRequestId, orchestrationContractVersion }
   )
   if (!response.ok) {
     const refused = new PodSessionError('pod_unreachable', response.error.message)

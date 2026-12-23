@@ -5,16 +5,17 @@ import {
   routePodCall,
   startSelector
 } from '../../pod-sessions/pod-session-routes'
-import type { RpcContext } from '../core'
+import type { RpcContext, RpcRequest } from '../core'
 
 /** A ticket pod's chat is answered by the Orca in its pod, never by this server.
  *  `emit` marks a streaming method. */
 export async function answerTicketPod(
-  method: string,
+  request: RpcRequest,
   params: unknown,
   context: RpcContext,
   emit?: (result: unknown) => void
 ): Promise<{ handled: false } | { handled: true; result: unknown }> {
+  const { method } = request
   // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
   if (emit && method === 'agentSession.subscribeStatus') {
     const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
@@ -42,7 +43,7 @@ export async function answerTicketPod(
     handled: true,
     result: emit
       ? await forwarding.streamFromPod(route, method, params, context, emit)
-      : await forwarding.answerFromPod(route, method, params, context)
+      : await forwarding.answerFromPod(route, request, params, context)
   }
 }
 

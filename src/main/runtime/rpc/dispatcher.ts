@@ -164,7 +164,7 @@ export class RpcDispatcher {
         caller,
         params
       )
-      if ((await answerTicketPod(request.method, params, context, emit)).handled) {
+      if ((await answerTicketPod(request, params, context, emit)).handled) {
         return
       }
       const result = await method.handler(params, context, emit)
@@ -233,7 +233,7 @@ export class RpcDispatcher {
       return desktopBrowser.result
     }
 
-    const podChat = await answerTicketPod(request.method, params, context)
+    const podChat = await answerTicketPod(request, params, context)
     if (podChat.handled) {
       return podChat.result
     }
