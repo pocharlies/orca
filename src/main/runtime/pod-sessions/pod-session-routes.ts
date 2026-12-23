@@ -107,6 +107,25 @@ function sessionOf(method: string, params: unknown): string | null {
   return typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null
 }
 
+/** Calls that start a process in the workspace they name. */
+const STARTS = new Set([
+  'agentSession.create',
+  'agent.launch',
+  'terminal.create',
+  'session.tabs.createTerminal',
+  'orchestration.workerStart'
+])
+
+/** The workspace a call would start something in, as the client spelled it. On a pod's local
+ *  workspace that would run on this server, so it is refused once the selector is resolved. */
+export function startSelector(method: string, params: unknown): string | null {
+  if (!STARTS.has(method)) {
+    return null
+  }
+  const worktree = field(params, 'worktree') ?? field(field(params, 'target'), 'worktree')
+  return typeof worktree === 'string' ? worktree : null
+}
+
 /** Who answers a chat call: null is this server itself. A pod's chat is never answered here. */
 export function routePodCall(
   routes: readonly PodRoute[],
@@ -115,15 +134,6 @@ export function routePodCall(
 ): PodCallRoute | null {
   if (!isChatMethod(method)) {
     return null
-  }
-  // A chat opened here would run on this server, not in the pod.
-  if (method === 'agentSession.create' || method === 'agent.launch') {
-    const worktree =
-      field(params, 'worktree') ?? field(field(params, 'target'), 'worktree') ?? undefined
-    return typeof worktree === 'string' &&
-      routes.some((route) => route.anchorWorktreeId === worktree.replace(/^id:/, ''))
-      ? { kind: 'refuse', reason: "A new chat on a ticket pod's workspace is not available yet." }
-      : null
   }
   // Releasing a stream is local: this server registered it.
   if (method === 'agentSession.unsubscribe') {
@@ -202,4 +212,20 @@ export function podStatusEvents(pod: PodRoute, event: unknown): unknown[] {
     .map((session) =>
       renameWorkspace({ type: 'status', session }, pod.podWorktreeId, pod.anchorWorktreeId)
     )
+}
+
+/** A pod's rows of `agent.list` as this server's: its chats only, under its local workspace. */
+export function podAgentRows<T extends { orcaSessionId: string | null; worktreeId: string }>(
+  pod: PodRoute,
+  rows: readonly T[]
+): T[] {
+  return rows
+    .filter((row) => row.orcaSessionId !== null && pod.sessionIds.has(row.orcaSessionId))
+    .map(({ repo: _repo, ...row }: T & { repo?: string }) => ({
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a row minus its optional `repo` is still a row
+      ...(row as unknown as T),
+      worktreeId: pod.anchorWorktreeId,
+      workspace: pod.instanceId,
+      hostId: 'local'
+    }))
 }

@@ -1,4 +1,10 @@
-import { currentPodRoutes, isChatMethod, routePodCall } from '../../pod-sessions/pod-session-routes'
+import { PodSessionError } from '../../../../shared/remote-runtime/pod-sessions'
+import {
+  currentPodRoutes,
+  isChatMethod,
+  routePodCall,
+  startSelector
+} from '../../pod-sessions/pod-session-routes'
 import type { RpcContext } from '../core'
 
 /** A ticket pod's chat is answered by the Orca in its pod, never by this server.
@@ -16,12 +22,16 @@ export async function answerTicketPod(
     return { handled: false }
   }
   const tabs = method.startsWith('session.tabs.')
-  if ((!tabs && !isChatMethod(method)) || currentPodRoutes().length === 0) {
+  const starts = startSelector(method, params)
+  if ((!tabs && !starts && !isChatMethod(method)) || currentPodRoutes().length === 0) {
     return { handled: false }
+  }
+  if (starts) {
+    await refuseOnPodWorkspace(context, starts)
   }
   const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
   if (tabs) {
-    forwarding.restorePodTabs(context.runtime)
+    await forwarding.restorePodTabs(context.runtime)
     return { handled: false }
   }
   const route = routePodCall(currentPodRoutes(), method, params)
@@ -33,5 +43,21 @@ export async function answerTicketPod(
     result: emit
       ? await forwarding.streamFromPod(route, method, params, context, emit)
       : await forwarding.answerFromPod(route, method, params, context)
+  }
+}
+
+async function refuseOnPodWorkspace(context: RpcContext, selector: string): Promise<void> {
+  // A selector this server cannot resolve is left to the method, which fails on it too.
+  const id = await context.runtime
+    .showManagedWorktree(selector, undefined, { matchFolders: true })
+    .then(
+      (worktree) => worktree.id,
+      () => null
+    )
+  if (currentPodRoutes().some((route) => route.anchorWorktreeId === id)) {
+    throw new PodSessionError(
+      'pod_unreachable',
+      "Nothing can be started on a ticket pod's local workspace yet."
+    )
   }
 }

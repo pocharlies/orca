@@ -1,14 +1,17 @@
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
+import type { AgentListResult } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import {
   currentPodRoutes,
   onPodRoutesChanged,
+  podAgentRows,
   podStatusEvents,
   renameWorkspace,
   type PodCallRoute,
   type PodRoute
 } from '../../../pod-sessions/pod-session-routes'
+import { PodAgentRowsAnswer } from '../../../pod-sessions/pod-session-answers'
 import type { RpcContext } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
 import { podSessions } from './pod-sessions'
@@ -219,12 +222,43 @@ export function relayPodStatus(context: RpcContext, emit: (result: unknown) => v
   follow()
 }
 
+/** The local `agent.list` plus the chats of the running pods; a pod that does not answer adds
+ *  none, and none is woken for it. */
+export async function withPodChats(
+  local: AgentListResult,
+  worktreeId: string | undefined,
+  context: RpcContext
+): Promise<AgentListResult> {
+  const pods = currentPodRoutes().filter(
+    (pod) => !pod.down && (!worktreeId || pod.anchorWorktreeId === worktreeId)
+  )
+  if (pods.length === 0 || context.callerScope?.kind === 'bot-share') {
+    return local
+  }
+  const transport = createOrchestrationEnvironmentTransport()
+  const remote = await Promise.all(
+    pods.map(async (pod) => {
+      const response = await transport
+        .call(pod.environment, 'agent.list', {}, CALL_TIMEOUT_MS)
+        .catch(() => null)
+      const answer = response?.ok ? PodAgentRowsAnswer.safeParse(response.result) : null
+      return answer?.success ? podAgentRows(pod, answer.data.agents) : []
+    })
+  )
+  const added = remote.flat()
+  const ids = new Set(added.map((row) => row.orcaSessionId))
+  return {
+    ...local,
+    agents: [...local.agents.filter((row) => !ids.has(row.orcaSessionId)), ...added]
+  }
+}
+
 const restored = new WeakSet<RpcContext['runtime']>()
 
 /** A restart drops the tabs of pod chats; the first tab read after it puts them back. */
-export function restorePodTabs(runtime: RpcContext['runtime']): void {
+export async function restorePodTabs(runtime: RpcContext['runtime']): Promise<void> {
   if (!restored.has(runtime)) {
     restored.add(runtime)
-    podSessions(runtime).showChats()
+    await podSessions(runtime).showChats()
   }
 }

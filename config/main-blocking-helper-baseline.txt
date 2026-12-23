@@ -1140,7 +1140,7 @@
 1 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
-7 src/main/runtime/pod-sessions/pod-session-anchor.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs on a podSession RPC or after a pod changes, never at boot
+9 src/main/runtime/pod-sessions/pod-session-anchor.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs on a podSession RPC or after a pod changes, never at boot
 1 src/main/runtime/pod-sessions/pod-session-records.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only for ticket pod calls, never at boot
 1 src/main/runtime/pod-sessions/pod-session-release.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on a podSession RPC, never at boot
 1 src/main/runtime/pod-sessions/pod-session-routes.ts # INFRA-1884: the ephemeral VM store is synchronous by design; the routes are cached and read again only after a pod changes
@@ -1152,7 +1152,7 @@
 1 src/main/runtime/repositories/runtime-repository-issue-command.ts
 2 src/main/runtime/repositories/runtime-repository-registration-controller.ts
 1 src/main/runtime/repositories/runtime-repository-settings-controller.ts
-2 src/main/runtime/rpc/dispatch/ticket-pod-dispatch.ts # INFRA-1884: the ephemeral VM store is synchronous by design; reads the cached pod routes, read again only after a pod changes
+3 src/main/runtime/rpc/dispatch/ticket-pod-dispatch.ts # INFRA-1884: the ephemeral VM store is synchronous by design; reads the cached pod routes, read again only after a pod changes
 2 src/main/runtime/rpc/dispatcher.ts
 3 src/main/runtime/rpc/methods/accounts/usage-credentials.ts
 1 src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts
@@ -1172,7 +1172,7 @@
 1 src/main/runtime/rpc/methods/orchestration/messaging/peer-mail-reply.ts # one savepoint around orchestration DB writes that were already synchronous, so an answer or notice and its mail commit together
 1 src/main/runtime/rpc/methods/orchestration/messaging/reply-method.ts # one savepoint around orchestration DB writes that were already synchronous, so an answer or notice and its mail commit together
 1 src/main/runtime/rpc/methods/orchestration/runs/runs.ts
-2 src/main/runtime/rpc/methods/pod-sessions/pod-chat-forwarding.ts # INFRA-1884: the ephemeral VM store is synchronous by design; reads the cached pod routes, read again only after a pod changes
+3 src/main/runtime/rpc/methods/pod-sessions/pod-chat-forwarding.ts # INFRA-1884: the ephemeral VM store is synchronous by design; reads the cached pod routes, read again only after a pod changes
 1 src/main/runtime/rpc/methods/terminal/session-terminal-scrollback.ts
 5 src/main/runtime/rpc/server/network-source-policy-store.ts
 3 src/main/runtime/rpc/server/pairing/bot-share-device-store.ts # startup load hardens and sets aside a corrupt file once; per share change writeSecureFileAsync keeps only its renameSync

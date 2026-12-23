@@ -1,4 +1,5 @@
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { AGENT_CONVERSATION_REFUSAL_CODES } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
 import {
@@ -11,6 +12,8 @@ import {
   PodSessionOpenParams,
   PodSessionReleaseParams
 } from '../../../../../shared/rpc-contract/pod-sessions/pod-session-params'
+import { resolveAgentConversation } from '../../../agent-conversations/agent-conversation-address'
+import { AgentConversationRefusal } from '../../../agent-conversations/agent-conversation-refusal'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-owned/remote-owned-reads'
@@ -109,6 +112,15 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
           OWNER_RPC_CALLER_SCOPE
         )
       },
+      hosts: (sessionId) =>
+        resolveAgentConversation(runtime, sessionId).then(
+          () => true,
+          (error: unknown) =>
+            !(
+              error instanceof AgentConversationRefusal &&
+              error.code === AGENT_CONVERSATION_REFUSAL_CODES.unknown
+            )
+        ),
       showChat: (worktreeId, sessionId) =>
         runtime.projectStructuredAgentSessionTab({
           workspaceId: worktreeId,

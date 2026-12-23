@@ -103,6 +103,7 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
       anchors: {
         ensure: async (_repoId, name, current) => current ?? `repo::/anchors/${name}`,
         setParent: async () => {},
+        hosts: async (sessionId) => sessionId.startsWith('local-'),
         showChat: (_worktreeId, sessionId) => shown.add(sessionId),
         hideChat: (sessionId) => shown.delete(sessionId)
       },
@@ -233,6 +234,16 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
 
     expect(shown.size).toBe(0)
     expect(log()).toBe('created\nsuspended\n')
+  })
+
+  it('never takes a chat of this server that a pod announces', async () => {
+    const pods = service(succeeding())
+    await pods.open(input)
+    chats.push('local-coordinator')
+
+    await pods.list('INFRA-1')
+
+    expect([...shown]).toEqual(['chat-1'])
   })
 
   it('removes a new pod that failed to start and names the reason', async () => {

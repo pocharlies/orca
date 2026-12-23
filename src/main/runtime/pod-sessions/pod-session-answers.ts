@@ -16,6 +16,28 @@ export const PodAgentsAnswer = lazyZodSchema(() =>
   })
 )
 
+/** The whole rows, for `agent.list` on this server. */
+export const PodAgentRowsAnswer = lazyZodSchema(() =>
+  z.object({
+    agents: z.array(
+      z.looseObject({
+        orcaSessionId: z.string().nullable(),
+        kind: z.enum(['chat', 'terminal']),
+        agent: z.string().nullable(),
+        state: z.enum(['working', 'blocked', 'waiting', 'done']),
+        worktreeId: z.string(),
+        workspace: z.string(),
+        repo: z.string().optional(),
+        hostId: z.string().optional(),
+        paneKey: z.string(),
+        title: z.string().nullable(),
+        lastAssistantMessage: z.string().nullable(),
+        updatedAt: z.number()
+      })
+    )
+  })
+)
+
 export const PodWorkersAnswer = lazyZodSchema(() =>
   z.object({
     workers: z

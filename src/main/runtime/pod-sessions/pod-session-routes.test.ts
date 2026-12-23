@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { podStatusEvents, renameWorkspace, routePodCall, type PodRoute } from './pod-session-routes'
+import {
+  podStatusEvents,
+  renameWorkspace,
+  routePodCall,
+  startSelector,
+  type PodRoute
+} from './pod-session-routes'
 
 const pod: PodRoute = {
   instanceId: 'INFRA-1-devops',
@@ -28,10 +34,11 @@ describe('ticket pod call routing', () => {
   })
 
   it.each([
-    ['agentSession.create', { worktree: 'id:repo::/anchor' }],
-    ['agent.launch', { target: { worktree: 'id:repo::/anchor' } }]
-  ])('refuses %s on the anchor workspace', (method, params) => {
-    expect(routePodCall([pod], method, params)).toMatchObject({ kind: 'refuse' })
+    ['agentSession.create', { worktree: 'path:/anchor' }],
+    ['agent.launch', { target: { worktree: 'path:/anchor' } }],
+    ['terminal.create', { worktree: 'path:/anchor' }]
+  ])('names the workspace %s would start something in', (method, params) => {
+    expect(startSelector(method, params)).toBe('path:/anchor')
   })
 
   it.each([

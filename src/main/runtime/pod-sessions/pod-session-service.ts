@@ -48,6 +48,8 @@ export type PodSessionDeps = {
   anchors: {
     ensure(repoId: string, name: string, current: string | undefined): Promise<string>
     setParent(worktreeId: string, parent: string): Promise<void>
+    /** Whether a chat or agent of this id is this server's own, or it cannot tell. */
+    hosts(sessionId: string): Promise<boolean>
     showChat(worktreeId: string, sessionId: string): void
     hideChat(sessionId: string): void
   }
@@ -124,8 +126,8 @@ export class PodSessionService {
   }
 
   /** Puts every ticket pod's chats back as tabs, which a restart of this server drops. */
-  showChats(): void {
-    showPodChats(this.deps)
+  showChats(): Promise<void> {
+    return showPodChats(this.deps)
   }
 
   /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */

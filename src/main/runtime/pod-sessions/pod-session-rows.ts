@@ -60,7 +60,7 @@ async function podRow(
     }
   } else if (record?.status === 'running' || record?.status === 'suspend_failed') {
     const { open, chats, workers } = await runningPodContents(deps, environment, recorded)
-    keepPodChats(
+    await keepPodChats(
       deps,
       id,
       chats.map((chat) => chat.orcaSessionId)

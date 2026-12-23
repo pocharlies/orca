@@ -34,7 +34,7 @@ export async function placePod(
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, {
     podWorkspace: { anchorWorktreeId, podWorktreeId }
   })
-  keepPodChats(deps, id, chat ? [chat] : [])
+  await keepPodChats(deps, id, chat ? [chat] : [])
   if (!input.parentWorktree) {
     return undefined
   }
@@ -44,13 +44,33 @@ export async function placePod(
   )
 }
 
-/** Remembers the pod's chats and shows each as a tab of its local workspace. */
-export function keepPodChats(deps: PodSessionDeps, id: string, seen: readonly string[]): void {
+/** Remembers the pod's chats and shows each as a tab of its local workspace. The pod names
+ *  them, so one this server or another pod holds is never taken: its calls would go to the pod. */
+export async function keepPodChats(
+  deps: PodSessionDeps,
+  id: string,
+  seen: readonly string[]
+): Promise<void> {
+  const known = podRecord(deps.userDataPath, id)?.podChatIds ?? []
+  const others = new Set(
+    listEphemeralVmRuntimes(deps.userDataPath).flatMap((entry) =>
+      entry.id === id ? [] : (entry.podChatIds ?? [])
+    )
+  )
+  const added: string[] = []
+  for (const sessionId of seen) {
+    if (!known.includes(sessionId) && !others.has(sessionId)) {
+      if (!(await deps.anchors.hosts(sessionId))) {
+        added.push(sessionId)
+      }
+    }
+  }
+  // Read again: the checks above let other calls change the record.
   const record = podRecord(deps.userDataPath, id)
   if (!record?.podWorkspace) {
     return
   }
-  const chats = [...new Set([...(record.podChatIds ?? []), ...seen])]
+  const chats = [...new Set([...(record.podChatIds ?? []), ...added])]
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podChatIds: chats })
   forgetPodRoutes()
   for (const sessionId of chats) {
@@ -58,10 +78,10 @@ export function keepPodChats(deps: PodSessionDeps, id: string, seen: readonly st
   }
 }
 
-export function showPodChats(deps: PodSessionDeps): void {
+export async function showPodChats(deps: PodSessionDeps): Promise<void> {
   for (const record of listEphemeralVmRuntimes(deps.userDataPath)) {
     if (record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)) {
-      keepPodChats(deps, record.id, [])
+      await keepPodChats(deps, record.id, [])
     }
   }
 }

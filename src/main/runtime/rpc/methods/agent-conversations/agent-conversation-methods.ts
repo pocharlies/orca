@@ -33,13 +33,21 @@ export const AGENT_CONVERSATION_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: AgentListParams,
-    handler: async (params, { runtime }): Promise<AgentListResult> =>
-      projectAgentConversationList(
-        await runtime.getWorktreePs(AGENT_LIST_WORKTREE_LIMIT, true, false, params.worktreeId, {
-          includeSidebarHidden: true
-        }),
+    handler: async (params, context): Promise<AgentListResult> => {
+      const local = projectAgentConversationList(
+        await context.runtime.getWorktreePs(
+          AGENT_LIST_WORKTREE_LIMIT,
+          true,
+          false,
+          params.worktreeId,
+          { includeSidebarHidden: true }
+        ),
         params
       )
+      // Ticket pods' chats live in their pods' Orca, not in this server's workspaces.
+      const { withPodChats } = await import('../pod-sessions/pod-chat-forwarding')
+      return withPodChats(local, params.worktreeId, context)
+    }
   }),
   defineMethod({
     name: 'agent.show',
