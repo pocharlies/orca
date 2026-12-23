@@ -1141,7 +1141,7 @@
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
 1 src/main/runtime/pod-sessions/pod-session-release.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on a podSession RPC, never at boot
-8 src/main/runtime/pod-sessions/pod-session-service.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on a podSession RPC, never at boot
+7 src/main/runtime/pod-sessions/pod-session-service.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on a podSession RPC, never at boot
 2 src/main/runtime/push/push-unregister-outbox.ts
 2 src/main/runtime/repositories/runtime-nested-repo-import.ts
 1 src/main/runtime/repositories/runtime-project-host-setup-controller.ts

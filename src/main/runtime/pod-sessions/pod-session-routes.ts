@@ -1,0 +1,175 @@
+import { getAppEnvironment, hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
+import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
+import { POD_SESSION_INSTANCE_ID } from '../../../shared/remote-runtime/pod-sessions'
+import { POD_RECIPE_ID } from './pod-session-recipe'
+
+/** The name the recipe gives the pod (`sanitize` in orca-pods' k8s-lib.sh). */
+export function podNameFor(instanceId: string): string {
+  return `orca-${POD_RECIPE_ID}-${instanceId}`
+    .toLowerCase()
+    .replaceAll('_', '-')
+    .replaceAll(/[^a-z0-9-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '')
+    .slice(0, 58)
+}
+
+/** A ticket pod as this server's clients see it: a local anchor workspace and the pod's chats. */
+export type PodRoute = {
+  instanceId: string
+  environment: string
+  anchorWorktreeId: string
+  podWorktreeId: string
+  sessionIds: ReadonlySet<string>
+  down: boolean
+}
+
+export function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRoute[] {
+  return records.flatMap((record) =>
+    record.podWorkspace && record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)
+      ? [
+          {
+            instanceId: record.id,
+            environment: podNameFor(record.id),
+            anchorWorktreeId: record.podWorkspace.anchorWorktreeId,
+            podWorktreeId: record.podWorkspace.podWorktreeId,
+            sessionIds: new Set(record.podChatIds),
+            down: record.status === 'suspended' || record.status === 'resume_failed'
+          }
+        ]
+      : []
+  )
+}
+
+export type PodCallRoute =
+  | { kind: 'forward'; pod: PodRoute; sessionId: string }
+  | { kind: 'refuse'; reason: string }
+
+/** What one chat answers for itself; any other call naming it is refused rather than run here. */
+const FORWARDED = new Set(
+  [
+    'acknowledgeAttention',
+    'accountUsage',
+    'cancel',
+    'close',
+    'commands',
+    'continuationContext',
+    'continueInterrupted',
+    'conversationCommand',
+    'conversationOutline',
+    'currentRequests',
+    'delete',
+    'earlierOperations',
+    'ensure',
+    'handoffStatus',
+    'history',
+    'hold',
+    'item',
+    'liveTextShown',
+    'modelCatalog',
+    'options',
+    'queuedMessageDelete',
+    'queuedMessageEditHold',
+    'queuedMessageMove',
+    'queuedMessageSend',
+    'queuedMessageUpdate',
+    'queuedMessagesResume',
+    'queuedMessagesSendAll',
+    'regenerateName',
+    'release',
+    'rename',
+    'respondToApproval',
+    'respondToQuestion',
+    'rewind',
+    'rewindCheckpoint',
+    'send',
+    'sendRecorded',
+    'setOption',
+    'skipAsyncQuestions',
+    'subscribe',
+    'threadGoal'
+  ]
+    .map((name) => `agentSession.${name}`)
+    .concat('agent.show', 'agent.read', 'agent.send', 'agent.wait')
+)
+
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null && key in value
+    ? Reflect.get(value, key)
+    : undefined
+}
+
+function sessionOf(method: string, params: unknown): string | null {
+  const id =
+    field(params, 'sessionId') ??
+    field(field(params, 'envelope'), 'sessionId') ??
+    (method.startsWith('agent.') ? field(params, 'id') : undefined)
+  return typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null
+}
+
+/** Who answers a chat call: null is this server itself. A pod's chat is never answered here. */
+export function routePodCall(
+  routes: readonly PodRoute[],
+  method: string,
+  params: unknown
+): PodCallRoute | null {
+  if (!isChatMethod(method)) {
+    return null
+  }
+  // A chat opened here would run on this server, not in the pod.
+  if (method === 'agentSession.create' || method === 'agent.launch') {
+    const worktree =
+      field(params, 'worktree') ?? field(field(params, 'target'), 'worktree') ?? undefined
+    return typeof worktree === 'string' &&
+      routes.some((route) => route.anchorWorktreeId === worktree.replace(/^id:/, ''))
+      ? { kind: 'refuse', reason: "A new chat on a ticket pod's workspace is not available yet." }
+      : null
+  }
+  // Releasing a stream is local: this server registered it.
+  if (method === 'agentSession.unsubscribe') {
+    return null
+  }
+  const sessionId = sessionOf(method, params)
+  const pod = sessionId ? routes.find((route) => route.sessionIds.has(sessionId)) : undefined
+  if (!sessionId || !pod) {
+    return null
+  }
+  return FORWARDED.has(method)
+    ? { kind: 'forward', pod, sessionId }
+    : { kind: 'refuse', reason: `${method} is not available on a ticket pod's chat.` }
+}
+
+/** Replaces one workspace id wherever it appears as a whole value, so a pod's own never leaves. */
+export function renameWorkspace(value: unknown, from: string, to: string): unknown {
+  if (typeof value === 'string') {
+    return value === from ? to : value === `id:${from}` ? `id:${to}` : value
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => renameWorkspace(item, from, to))
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, renameWorkspace(item, from, to)])
+  )
+}
+
+export function isChatMethod(method: string): boolean {
+  return method.startsWith('agentSession.') || method.startsWith('agent.')
+}
+
+// Read on every chat call, so kept until the service changes a record.
+let cached: PodRoute[] | null = null
+
+export function forgetPodRoutes(): void {
+  cached = null
+}
+
+export function currentPodRoutes(): readonly PodRoute[] {
+  if (!hasAppEnvironment()) {
+    return []
+  }
+  cached ??= podRoutes(listEphemeralVmRuntimes(getAppEnvironment().getPath('userData')))
+  return cached
+}

@@ -1,4 +1,5 @@
 import { afterRequestWrites } from '../../persistence/request-write-scope'
+import { answerTicketPod } from './dispatch/ticket-pod-dispatch'
 import {
   isStreamingMethod,
   type RpcAnyMethodDeclaration,
@@ -12,9 +13,11 @@ import { guardedRpcCallContext, rpcCallContext } from './rpc-call-context'
 import { successResponse } from './responses/rpc-response'
 import { emulatorProbe, emulatorProbeError } from '../../emulator/emulator-probe'
 import type { OrcaRuntimeService } from '../orca-runtime'
-import type { OrchestrationEntryCaller } from '../orchestration/addressing/orchestration-caller-identity'
 import { OrchestrationDispatchRouting } from './orchestration/orchestration-dispatch-routing'
-import type { RpcDispatchStreamingOptions } from './dispatch/dispatcher-stream-options'
+import type {
+  AdmittedUnaryCall,
+  RpcDispatchStreamingOptions
+} from './dispatch/dispatcher-stream-options'
 import { mapDispatcherError } from './responses/dispatcher-error-response'
 import { createDispatcherStreamingFeatureEmitter } from './dispatch/dispatcher-streaming-feature-emitter'
 import { recordRuntimeFeatureInteraction } from './dispatch/runtime-feature-interaction'
@@ -31,13 +34,6 @@ export type DispatcherOptions = {
   lazyGroups?: readonly LazyRpcMethodGroup[]
   /** Pins every call to this scope, for in-process bridges that relay a non-owner caller. */
   callerScope?: RpcCallerScope
-}
-
-type AdmittedUnaryCall = {
-  request: RpcRequest
-  method: RpcMethod
-  params: unknown
-  caller: OrchestrationEntryCaller | undefined
 }
 
 export class RpcDispatcher {
@@ -160,11 +156,18 @@ export class RpcDispatcher {
       reply
     )
     try {
-      const result = await method.handler(
-        params,
-        rpcCallContext(this.runtime, request, options, this.pinnedCallerScope, caller, params),
-        emit
+      const context = rpcCallContext(
+        this.runtime,
+        request,
+        options,
+        this.pinnedCallerScope,
+        caller,
+        params
       )
+      if ((await answerTicketPod(request.method, params, context, emit)).handled) {
+        return
+      }
+      const result = await method.handler(params, context, emit)
       recordRuntimeFeatureInteraction(
         this.runtime,
         request.method,
@@ -230,6 +233,10 @@ export class RpcDispatcher {
       return desktopBrowser.result
     }
 
+    const podChat = await answerTicketPod(request.method, params, context)
+    if (podChat.handled) {
+      return podChat.result
+    }
     const { compatibility, legacyCoordinator } = await this.orchestrationRouting.resolveLegacy(
       request,
       params,

@@ -13,7 +13,6 @@ import {
   type PodSessionOpenResult,
   type PodSessionReleaseRow,
   type PodSessionRow,
-  type PodSessionState,
   type PodSessionWorker
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
@@ -23,8 +22,11 @@ import {
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
-import { ensurePodChat, runningPodContents } from './pod-session-chats'
-import { POD_RECIPE_ID } from './pod-session-recipe'
+import { ensurePodChat } from './pod-session-chats'
+import { placePod, showPodChats } from './pod-session-anchor'
+import { forgetPodRoutes, podNameFor } from './pod-session-routes'
+import { isDown, podRecord, projectRootOf } from './pod-session-records'
+import { podRows } from './pod-session-rows'
 import { releasePod, unreachable } from './pod-session-release'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams>
@@ -42,6 +44,13 @@ export type PodSessionDeps = {
   call(environment: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
   /** Workers this Orca dispatched to the pod. */
   workersOn(environment: string): Promise<PodSessionWorker[]>
+  /** The local workspace that stands in for a pod's, and the chat tabs it shows. */
+  anchors: {
+    ensure(repoId: string, name: string, current: string | undefined): Promise<string>
+    setParent(worktreeId: string, parent: string): Promise<void>
+    showChat(worktreeId: string, sessionId: string): void
+    hideChat(sessionId: string): void
+  }
   wait(ms: number): Promise<void>
 }
 
@@ -49,16 +58,6 @@ export type Pod = { environment: string; projectRoot: string; reused: boolean }
 
 const CALL_TIMEOUT_MS = 30_000
 const REPO_ADD_ATTEMPTS = 6
-
-/** The name the recipe gives the pod (`sanitize` in orca-pods' k8s-lib.sh). */
-function podNameFor(instanceId: string): string {
-  return `orca-${POD_RECIPE_ID}-${instanceId}`
-    .toLowerCase()
-    .replaceAll('_', '-')
-    .replaceAll(/[^a-z0-9-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '')
-    .slice(0, 58)
-}
 
 export class PodSessionService {
   /** One open at a time per ticket and role, so two callers never make two pods or two chats. */
@@ -91,6 +90,7 @@ export class PodSessionService {
     const next = previous.catch(() => undefined).then(work)
     this.queues.set(id, next)
     return next.finally(() => {
+      forgetPodRoutes()
       if (this.queues.get(id) === next) {
         this.queues.delete(id)
       }
@@ -108,6 +108,7 @@ export class PodSessionService {
       if (chat) {
         updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { agentSessionId: chat })
       }
+      const lineageError = await placePod(this.deps, id, pod, input, chat)
       return {
         environment: pod.environment,
         projectRoot: pod.projectRoot,
@@ -115,13 +116,76 @@ export class PodSessionService {
         state: session ? 'live' : 'idle',
         podReused: pod.reused,
         sessionReused: session?.reused ?? false,
-        ...(input.parentWorktree
-          ? { lineageError: 'Placing a pod under a parent workspace is not available yet.' }
-          : {})
+        ...(lineageError ? { lineageError } : {})
       }
     } finally {
       this.preparing.delete(id)
     }
+  }
+
+  /** Puts every ticket pod's chats back as tabs, which a restart of this server drops. */
+  showChats(): void {
+    showPodChats(this.deps)
+  }
+
+  /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */
+  list(ticket?: string): Promise<PodSessionRow[]> {
+    return podRows(this.deps, this.preparing, ticket)
+  }
+
+  private record(id: string): EphemeralVmRuntimeRecord | undefined {
+    return podRecord(this.deps.userDataPath, id)
+  }
+
+  /** Resumes a suspended pod before one of its chats is used. */
+  wake(id: string): Promise<void> {
+    return this.queued(id, async () => {
+      const record = this.record(id)
+      if (!record || !isDown(record) || !record.repoPath) {
+        return
+      }
+      const recipe = record.recipe ?? (await this.deps.resolveRecipe(record.repoPath))
+      if (!recipe) {
+        throw new PodSessionError(
+          'pod_repo_without_recipe',
+          `${record.repoPath} has no pod recipe.`
+        )
+      }
+      this.preparing.add(id)
+      try {
+        await this.resume(id, record.repoPath, recipe)
+      } finally {
+        this.preparing.delete(id)
+      }
+    })
+  }
+
+  /** A chat closed from a client: forget it, then release the pod if nothing else runs there. */
+  closed(id: string, sessionId: string): Promise<void> {
+    return this.queued(id, async () => {
+      const chats = this.record(id)?.podChatIds?.filter((chat) => chat !== sessionId) ?? []
+      updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podChatIds: chats })
+      this.deps.anchors.hideChat(sessionId)
+      await releasePod(this.deps, this.record(id), podNameFor(id))
+    })
+  }
+
+  private async resume(id: string, repoPath: string, recipe: OrcaVmRecipe): Promise<Pod> {
+    let stderr = ''
+    const resumed = await resumeEphemeralVmRuntime({
+      userDataPath: this.deps.userDataPath,
+      repoPath,
+      recipe,
+      runtimeId: id,
+      onStderr: (chunk) => {
+        stderr = `${stderr}${chunk}`.slice(-4000)
+      }
+    })
+    if (!resumed.ok) {
+      const detail = `${resumed.error}\n${stderr}`
+      throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
+    }
+    return await this.connect(podNameFor(id), resumed.runtime, true)
   }
 
   private async ensurePod(id: string, input: PodSessionOpenInput): Promise<Pod> {
@@ -140,21 +204,7 @@ export class PodSessionService {
     }
     // Unpaired means destroyed outside this Orca, so there is nothing to resume.
     if (isDown(prior) && paired) {
-      let stderr = ''
-      const resumed = await resumeEphemeralVmRuntime({
-        userDataPath,
-        repoPath: repo.path,
-        recipe,
-        runtimeId: id,
-        onStderr: (chunk) => {
-          stderr = `${stderr}${chunk}`.slice(-4000)
-        }
-      })
-      if (!resumed.ok) {
-        const detail = `${resumed.error}\n${stderr}`
-        throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
-      }
-      return await this.connect(name, resumed.runtime, true)
+      return await this.resume(id, repo.path, recipe)
     }
     // A refused suspend leaves the pod up, so it is reused like a running one.
     const up = prior?.status === 'running' || prior?.status === 'suspend_failed'
@@ -223,76 +273,4 @@ export class PodSessionService {
       .then(() => true)
       .catch(() => false)
   }
-
-  /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */
-  async list(ticket?: string): Promise<PodSessionRow[]> {
-    const records = listEphemeralVmRuntimes(this.deps.userDataPath)
-    const ids = new Set([...records.map((record) => record.id), ...this.preparing])
-    const rows: Promise<PodSessionRow | null>[] = []
-    for (const id of ids) {
-      const match = POD_SESSION_INSTANCE_ID.exec(id)
-      if (match && (!ticket || match[1] === ticket)) {
-        rows.push(this.row(id, match[1], match[2]))
-      }
-    }
-    return (await Promise.all(rows)).filter((row) => row !== null)
-  }
-
-  private async row(id: string, ticket: string, role: string): Promise<PodSessionRow | null> {
-    const record = this.record(id)
-    if (record?.status === 'cleaned' && !this.preparing.has(id)) {
-      return null
-    }
-    const environment = podNameFor(id)
-    if (!this.preparing.has(id) && record?.status !== 'provisioning') {
-      if (!(await this.deps.environments.has(environment))) {
-        return null
-      }
-    }
-    let state: PodSessionState = 'unknown'
-    let contents: Pick<PodSessionRow, 'chats' | 'workers'> | null = null
-    const recorded = record?.agentSessionId
-    if (this.preparing.has(id) || record?.status === 'provisioning') {
-      state = 'preparing'
-    } else if (isDown(record)) {
-      state = 'suspended'
-      contents = {
-        chats: recorded ? [{ orcaSessionId: recorded, state: 'suspended' }] : [],
-        workers: await this.deps.workersOn(environment)
-      }
-    } else if (record?.status === 'running' || record?.status === 'suspend_failed') {
-      const { open, chats, workers } = await runningPodContents(this.deps, environment, recorded)
-      contents = { chats, workers }
-      if (open !== null) {
-        state = open > 0 ? 'live' : 'idle'
-      }
-    }
-    const chats = contents?.chats ?? []
-    const main = chats.find((chat) => chat.orcaSessionId === recorded) ?? chats[0]
-    return {
-      ticket,
-      role,
-      environment: record?.recipeResult ? environment : null,
-      projectRoot: record?.recipeResult ? projectRootOf(record) : null,
-      orcaSessionId: main?.orcaSessionId ?? null,
-      state,
-      chats,
-      workers: contents?.workers ?? (await this.deps.workersOn(environment))
-    }
-  }
-
-  private record(id: string): EphemeralVmRuntimeRecord | undefined {
-    return listEphemeralVmRuntimes(this.deps.userDataPath).find((record) => record.id === id)
-  }
-}
-
-/** A failed resume leaves the pod down: it is resumed again, never created over its saved disk. */
-function isDown(record: EphemeralVmRuntimeRecord | undefined): boolean {
-  return record?.status === 'suspended' || record?.status === 'resume_failed'
-}
-
-function projectRootOf(record: EphemeralVmRuntimeRecord): string {
-  return record.recipeResult
-    ? getEphemeralVmRecipeResultConnection(record.recipeResult).projectRoot
-    : ''
 }

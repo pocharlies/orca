@@ -32,4 +32,8 @@ export const PodLaunchAnswer = lazyZodSchema(() =>
   })
 )
 
+export const PodWorktreeAnswer = lazyZodSchema(() =>
+  z.object({ worktree: z.object({ id: z.string().min(1) }) })
+)
+
 export const PodListAnswer = lazyZodSchema(() => z.record(z.string(), z.unknown()))

@@ -49,6 +49,11 @@ const EphemeralVmRuntimeRecipeSchema = lazyZodSchema(() =>
     .strict()
 )
 
+/** Where a ticket pod's chats show on this server: a local workspace standing in for the pod's. */
+const EphemeralVmPodWorkspaceSchema = lazyZodSchema(() =>
+  z.object({ anchorWorktreeId: z.string().min(1), podWorktreeId: z.string().min(1) })
+)
+
 export const EphemeralVmRuntimeRecordSchema = lazyZodSchema(() =>
   z.object({
     id: z.string().min(1),
@@ -80,6 +85,9 @@ export const EphemeralVmRuntimeRecordSchema = lazyZodSchema(() =>
     updatedAt: z.number().finite(),
     /** The chat a ticket pod opened: one with no prompt yet has no tab there to find it by. */
     agentSessionId: z.string().min(1).optional(),
+    podWorkspace: EphemeralVmPodWorkspaceSchema.optional(),
+    /** Every chat of the pod, so it can be listed and reopened while the pod is off. */
+    podChatIds: z.array(z.string().min(1)).optional(),
     /** Absent only on write-ahead records persisted before `create` returned a result. */
     recipeResult: EphemeralVmRecipeResultSchema.optional()
   })
@@ -123,6 +131,8 @@ export type EphemeralVmRuntimeStatusPatch = {
   recipeResult?: EphemeralVmRuntimeRecord['recipeResult']
   updatedAt?: number
   agentSessionId?: string
+  podWorkspace?: EphemeralVmRuntimeRecord['podWorkspace']
+  podChatIds?: string[]
 }
 
 /** Suspend/resume over IPC: failures come back as values so the code reaches the renderer catalog. */

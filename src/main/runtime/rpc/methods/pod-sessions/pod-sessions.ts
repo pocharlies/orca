@@ -1,3 +1,4 @@
+import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
 import {
@@ -16,6 +17,7 @@ import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-o
 import { resolvePodRecipe } from '../../../pod-sessions/pod-session-recipe'
 import { isActiveWorker } from '../../../pod-sessions/pod-session-release'
 import { PodSessionService, type PodSessionDeps } from '../../../pod-sessions/pod-session-service'
+import { OWNER_RPC_CALLER_SCOPE } from '../../callers/rpc-caller-scope'
 import { defineMethod, type RpcContext } from '../../core'
 
 const WORKER_ROWS = 500
@@ -24,7 +26,7 @@ type RemoteRow = { dispatchId: string; dispatchStatus: string; server: { name: s
 
 const services = new WeakMap<OrcaRuntimeService, PodSessionService>()
 
-function podSessions(runtime: OrcaRuntimeService): PodSessionService {
+export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
   let service = services.get(runtime)
   if (!service) {
     service = new PodSessionService(podSessionDeps(runtime))
@@ -84,6 +86,42 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
       return workers
         .filter((row) => row.server.name === environment && isActiveWorker(row.dispatchStatus))
         .map((row) => ({ dispatchId: row.dispatchId, state: row.dispatchStatus }))
+    },
+    anchors: {
+      ensure: async (repoId, name, current) => {
+        const kept =
+          current &&
+          (await runtime.showManagedWorktree(`id:${current}`).then(
+            () => true,
+            () => false
+          ))
+        if (kept) {
+          return current
+        }
+        const created = await runtime.createManagedWorktree({ repoSelector: `id:${repoId}`, name })
+        return created.worktree.id
+      },
+      setParent: async (worktreeId, parent) => {
+        // Only local callers reach here, so this server's owner is writing.
+        await runtime.updateManagedWorktreeMeta(
+          `id:${worktreeId}`,
+          { lineage: { parentWorktree: parent, matchFolderWorkspaces: true } },
+          OWNER_RPC_CALLER_SCOPE
+        )
+      },
+      showChat: (worktreeId, sessionId) =>
+        runtime.projectStructuredAgentSessionTab({
+          workspaceId: worktreeId,
+          sessionId,
+          agent: 'claude',
+          activate: false
+        }),
+      hideChat: (sessionId) => {
+        runtime.retireStructuredAgentSessionTabFromSnapshot(
+          sessionId,
+          structuredAgentSessionTabId(sessionId)
+        )
+      }
     },
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   }

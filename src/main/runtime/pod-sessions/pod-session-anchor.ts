@@ -1,0 +1,67 @@
+import {
+  listEphemeralVmRuntimes,
+  updateEphemeralVmRuntimeStatus
+} from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import { POD_SESSION_INSTANCE_ID } from '../../../shared/remote-runtime/pod-sessions'
+import { PodWorktreeAnswer } from './pod-session-answers'
+import { podRecord } from './pod-session-records'
+import { forgetPodRoutes } from './pod-session-routes'
+import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
+
+const CALL_TIMEOUT_MS = 30_000
+
+/** Gives the pod its local workspace and returns why it could not hang from the parent. */
+export async function placePod(
+  deps: PodSessionDeps,
+  id: string,
+  pod: Pod,
+  input: PodSessionOpenInput,
+  chat: string | undefined
+): Promise<string | undefined> {
+  const prior = podRecord(deps.userDataPath, id)?.podWorkspace
+  const repo = await deps.showRepo(input.repo)
+  const anchorWorktreeId = await deps.anchors.ensure(repo.id, id, prior?.anchorWorktreeId)
+  const podWorktreeId =
+    prior?.podWorktreeId ??
+    PodWorktreeAnswer.parse(
+      await deps.call(
+        pod.environment,
+        'worktree.show',
+        { worktree: `path:${pod.projectRoot}` },
+        CALL_TIMEOUT_MS
+      )
+    ).worktree.id
+  updateEphemeralVmRuntimeStatus(deps.userDataPath, id, {
+    podWorkspace: { anchorWorktreeId, podWorktreeId }
+  })
+  keepPodChats(deps, id, chat ? [chat] : [])
+  if (!input.parentWorktree) {
+    return undefined
+  }
+  return await deps.anchors.setParent(anchorWorktreeId, input.parentWorktree).then(
+    () => undefined,
+    (error: unknown) => (error instanceof Error ? error.message : String(error))
+  )
+}
+
+/** Remembers the pod's chats and shows each as a tab of its local workspace. */
+export function keepPodChats(deps: PodSessionDeps, id: string, seen: readonly string[]): void {
+  const record = podRecord(deps.userDataPath, id)
+  if (!record?.podWorkspace) {
+    return
+  }
+  const chats = [...new Set([...(record.podChatIds ?? []), ...seen])]
+  updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podChatIds: chats })
+  forgetPodRoutes()
+  for (const sessionId of chats) {
+    deps.anchors.showChat(record.podWorkspace.anchorWorktreeId, sessionId)
+  }
+}
+
+export function showPodChats(deps: PodSessionDeps): void {
+  for (const record of listEphemeralVmRuntimes(deps.userDataPath)) {
+    if (record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)) {
+      keepPodChats(deps, record.id, [])
+    }
+  }
+}

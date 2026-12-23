@@ -31,12 +31,14 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
   let launches: number
   let chats: string[]
   let sessions: string[]
+  let shown: Set<string>
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'pod-sessions-'))
     launches = 0
     chats = []
     sessions = []
+    shown = new Set()
   })
 
   afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -47,8 +49,14 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
     listed: (method: string) => Record<string, unknown> | undefined = () => undefined
   ): PodSessionService {
     writeFileSync(join(root, 'create.sh'), create)
-    writeFileSync(join(root, 'suspend.sh'), `echo suspended >> ${join(root, 'log')}`)
-    writeFileSync(join(root, 'destroy.sh'), `echo destroyed >> ${join(root, 'log')}`)
+    writeFileSync(
+      join(root, 'suspend.sh'),
+      `cat >/dev/null; echo suspended >> ${join(root, 'log')}`
+    )
+    writeFileSync(
+      join(root, 'destroy.sh'),
+      `cat >/dev/null; echo destroyed >> ${join(root, 'log')}`
+    )
     const deps: PodSessionDeps = {
       userDataPath: root,
       showRepo: async () => ({ id: 'repo', path: root }),
@@ -89,9 +97,15 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
             remoteCode: 'agent_unknown'
           })
         }
-        return {}
+        return method === 'worktree.show' ? { worktree: { id: 'pod::/repo' } } : {}
       },
       workersOn: async () => [],
+      anchors: {
+        ensure: async (_repoId, name, current) => current ?? `repo::/anchors/${name}`,
+        setParent: async () => {},
+        showChat: (_worktreeId, sessionId) => shown.add(sessionId),
+        hideChat: (sessionId) => shown.delete(sessionId)
+      },
       wait: async () => {}
     }
     return new PodSessionService(deps)
@@ -192,16 +206,33 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     const pods = service(succeeding(), new Set(), (method) => empty[method])
     await pods.open({ ...input, noChat: true })
     await pods.release('INFRA-1')
-    writeFileSync(join(root, 'resume.sh'), "echo '0/4 nodes: Insufficient cpu.' >&2; exit 1")
+    writeFileSync(
+      join(root, 'resume.sh'),
+      "cat >/dev/null; echo '0/4 nodes: Insufficient cpu.' >&2; exit 1"
+    )
 
     await expect(pods.open({ ...input, noChat: true })).rejects.toMatchObject({
       code: 'pod_no_capacity'
     })
     expect(await pods.list('INFRA-1')).toMatchObject([{ state: 'suspended' }])
 
-    writeFileSync(join(root, 'resume.sh'), succeeding().replace('echo created', 'echo resumed'))
+    writeFileSync(
+      join(root, 'resume.sh'),
+      succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
+    )
     expect(await pods.open({ ...input, noChat: true })).toMatchObject({ podReused: true })
     expect(log()).toBe('created\nsuspended\nresumed\n')
+  })
+
+  it('shows the chat on the anchor, and releases the pod when its last chat closes', async () => {
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    await pods.open(input)
+    expect([...shown]).toEqual(['chat-1'])
+
+    await pods.closed('INFRA-1-devops', 'chat-1')
+
+    expect(shown.size).toBe(0)
+    expect(log()).toBe('created\nsuspended\n')
   })
 
   it('removes a new pod that failed to start and names the reason', async () => {
