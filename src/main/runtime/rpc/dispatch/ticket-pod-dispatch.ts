@@ -1,11 +1,16 @@
 import { PodSessionError } from '../../../../shared/remote-runtime/pod-sessions'
 import {
   currentPodRoutes,
+  field,
   isChatMethod,
   routePodCall,
   startSelector
 } from '../../pod-sessions/pod-session-routes'
 import type { RpcContext, RpcRequest } from '../core'
+
+// What reads or changes a workspace's folder: a pod's local one holds none of the ticket's work.
+const FOLDER_METHODS =
+  /^(?:files|git|github|gitlab|hostedReview|terminal)\.|^session\.tabs\.openFile$/
 
 /** A ticket pod's chat is answered by the Orca in its pod, never by this server.
  *  `emit` marks a streaming method. */
@@ -23,12 +28,14 @@ export async function answerTicketPod(
     return { handled: false }
   }
   const tabs = method.startsWith('session.tabs.')
-  const starts = startSelector(method, params)
-  if ((!tabs && !starts && !isChatMethod(method)) || currentPodRoutes().length === 0) {
+  const folder =
+    startSelector(method, params) ??
+    (FOLDER_METHODS.test(method) ? field(params, 'worktree') : null)
+  if ((!tabs && !folder && !isChatMethod(method)) || currentPodRoutes().length === 0) {
     return { handled: false }
   }
-  if (starts) {
-    await refuseOnPodWorkspace(context, starts)
+  if (typeof folder === 'string') {
+    await refuseOnPodWorkspace(context, folder)
   }
   const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
   if (tabs) {
@@ -53,16 +60,16 @@ export async function answerTicketPod(
 
 async function refuseOnPodWorkspace(context: RpcContext, selector: string): Promise<void> {
   // A selector this server cannot resolve is left to the method, which fails on it too.
-  const id = await context.runtime
-    .showManagedWorktree(selector, undefined, { matchFolders: true })
-    .then(
-      (worktree) => worktree.id,
-      () => null
-    )
+  const id = selector.startsWith('id:')
+    ? selector.slice('id:'.length)
+    : await context.runtime.showManagedWorktree(selector, undefined, { matchFolders: true }).then(
+        (worktree) => worktree.id,
+        () => null
+      )
   if (currentPodRoutes().some((route) => route.anchorWorktreeId === id)) {
     throw new PodSessionError(
       'pod_unreachable',
-      "Nothing can be started on a ticket pod's local workspace yet."
+      "This workspace stands for a ticket pod: its files, git and terminals are in the pod, not here, and can't be used from this app yet."
     )
   }
 }
