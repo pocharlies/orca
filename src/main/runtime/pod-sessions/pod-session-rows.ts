@@ -46,7 +46,10 @@ async function podRow(
   }
   let state: PodSessionState = 'unknown'
   let contents: Pick<PodSessionRow, 'chats' | 'workers'> | null = null
-  const recorded = record?.agentSessionId
+  // The pod still reads a closed chat by id: only one still held is asked for that way.
+  const held = record?.podChatIds
+  const last = record?.agentSessionId
+  const recorded = held && last && !held.includes(last) ? undefined : last
   if (preparing || record?.status === 'provisioning') {
     state = 'preparing'
   } else if (isDown(record)) {
