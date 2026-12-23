@@ -25,7 +25,8 @@ const PodChatStartSchema = lazyZodSchema(() =>
     cancelled: z.boolean().optional(),
     /** Each send as the client spelled it, delivered once and in order. */
     queued: z.array(
-      z.object({
+      // Loose: the pod checks the send's fingerprint against every field the client sent.
+      z.looseObject({
         envelope: z.looseObject({ clientOperationId: z.string() }),
         body: z.looseObject({ blocks: z.array(z.looseObject({ type: z.string() })) })
       })

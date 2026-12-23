@@ -7,6 +7,7 @@ import { startWorkspaceCleanupRunner } from '../../workspaces/cleanup/workspace-
 import { getWorkspaceCleanupRunner } from '../../workspaces/cleanup/workspace-cleanup-runner-registry'
 import { orcadAutomationsKeepHostBusy, startOrcadAutomations } from './orcad-automations'
 import type { OrcadUsageClients } from './orcad-usage-service'
+import { podSessions } from '../../runtime/rpc/methods/pod-sessions/pod-sessions'
 
 /** The host's own background jobs: automation schedules and workspace cleanup rules. */
 export function startOrcadSchedulers(
@@ -21,6 +22,8 @@ export function startOrcadSchedulers(
   registerAgentCliConsent(runtime, store)
   runtime.agentCliAutoUpdate().activate()
   registerCleanup(() => disposeAgentCliAutoUpdate(runtime))
+  // Building it carries on with the pod chats a restart left half done, client or not.
+  podSessions(runtime)
   return { automations }
 }
 
