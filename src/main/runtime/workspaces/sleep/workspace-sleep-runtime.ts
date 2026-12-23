@@ -300,6 +300,7 @@ export class WorkspaceSleepCoordinator {
       vmWakeSettled: (worktreeId) =>
         pendingVmWake(this.pendingVmOperations.get(worktreeId) ?? []).catch(() => {}),
       ownRecords: (worktreeId) => runtime.wakeRecordsForWorktree(worktreeId),
+      ownsVm: (worktreeId) => platform?.ownsVm(worktreeId) ?? false,
       watchReopen: (worktreeId) => {
         const at = this.reopenings.get(worktreeId) ?? 0
         return () => (this.reopenings.get(worktreeId) ?? 0) !== at

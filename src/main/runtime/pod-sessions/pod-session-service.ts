@@ -260,7 +260,7 @@ export class PodSessionService {
         chats: recorded ? [{ orcaSessionId: recorded, state: 'suspended' }] : [],
         workers: await this.deps.workersOn(environment)
       }
-    } else if (record?.status === 'running') {
+    } else if (record?.status === 'running' || record?.status === 'suspend_failed') {
       const { open, chats, workers } = await runningPodContents(this.deps, environment, recorded)
       contents = { chats, workers }
       if (open !== null) {

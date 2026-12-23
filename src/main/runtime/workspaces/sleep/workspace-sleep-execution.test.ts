@@ -25,6 +25,7 @@ describe('sleepWorkspace VM suspension', () => {
       stopOwnChats: answer as WorkspaceSleepDeps['stopOwnChats'],
       vmWakeSettled: async () => {},
       suspendVm,
+      ownsVm: () => true,
       ownRecords: () => [],
       watchReopen: () => () => false
     }

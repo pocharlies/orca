@@ -39,6 +39,7 @@ export type WorkspaceSleepDeps = {
   suspendVm: ((worktreeId: string, wanted: () => boolean) => Promise<void>) | null
   /** The wake records main keeps for this host's workspace, read after its terminals stopped. */
   ownRecords: (worktreeId: string) => SleepingAgentSessionRecord[]
+  ownsVm: (worktreeId: string) => boolean
   /** Starts watching for the workspace being reopened; the returned check says whether it was. */
   watchReopen: (worktreeId: string) => () => boolean
 }
@@ -222,7 +223,7 @@ export async function sleepWorkspace(
   }
   // A VM may carry another workspace's host: the whole batch's chats settle before any suspends.
   // Chats not proven stopped may still be running on the VM, so it stays up.
-  if (!failure && !refused && chats.failed && deps.suspendVm) {
+  if (!failure && !refused && chats.failed && deps.ownsVm(worktreeId)) {
     vmSuspendFailure = 'The workspace chats could not be confirmed stopped, so its VM stays up.'
     console.error('[workspace-sleep] host left running', { worktreeId, reason: vmSuspendFailure })
   } else if (!failure && !refused && deps.suspendVm) {
