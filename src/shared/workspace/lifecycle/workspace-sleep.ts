@@ -38,7 +38,7 @@ export type WorkspaceSleepOutcome = {
   worktreeId: string
   /** Why the workspace was kept open: the terminal stop's error message. */
   failure?: string
-  /** The terminals and chats slept, but the workspace's VM could not be suspended and still runs. */
+  /** Why the VM still runs: its suspend failed, or the chats were not confirmed stopped. */
   vmSuspendFailure?: string
   /** A host could not confirm a chat stopped; stopped terminals stay stopped. */
   chatFailed: boolean

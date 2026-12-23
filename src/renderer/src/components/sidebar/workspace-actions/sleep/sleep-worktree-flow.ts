@@ -120,7 +120,7 @@ export type WorktreeSleepOutcome = {
   /** Every workspace not verifiably slept, including one whose chat stop went unconfirmed. */
   failedWorktreeIds: string[]
   errors: string[]
-  /** Slept, but the VM suspend failed: the workspace is asleep and its machine still runs. */
+  /** The machine was left running: its suspend failed, or the chats were not confirmed stopped. */
   vmStillRunningIds: string[]
   results: WorkspaceSleepResult[]
 }
