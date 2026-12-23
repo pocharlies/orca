@@ -251,6 +251,18 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\nsuspended\n')
   })
 
+  it('keeps a pod up while another chat stays open in it', async () => {
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    await pods.open(input)
+    updateEphemeralVmRuntimeStatus(root, 'INFRA-1-devops', { podChatIds: ['chat-1', 'chat-2'] })
+
+    await pods.closed('INFRA-1-devops', 'chat-1')
+    expect(log()).toBe('created\n')
+
+    await pods.closed('INFRA-1-devops', 'chat-2')
+    expect(log()).toBe('created\nsuspended\n')
+  })
+
   it('keeps the tab of a sleeping pod and takes it down only when the ticket releases it', async () => {
     const pods = service(succeeding(), new Set(), (method) => empty[method])
     await pods.open(input)

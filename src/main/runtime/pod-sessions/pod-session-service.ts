@@ -22,7 +22,7 @@ import {
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
-import { discardPodChat, handOffPodChat } from './pod-chat-handoff'
+import { discardPodChat, handOffPodChat, otherChats } from './pod-chat-handoff'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
 import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
@@ -237,7 +237,10 @@ export class PodSessionService {
       if (anchor) {
         await this.deps.anchors.hideChat(anchor, sessionId)
       }
-      await releasePod(this.deps, this.record(id), podNameFor(id))
+      // A chat left open keeps its pod, though its agent is idle.
+      if (!otherChats(this.deps, sessionId, id).any) {
+        await releasePod(this.deps, this.record(id), podNameFor(id))
+      }
     })
   }
 

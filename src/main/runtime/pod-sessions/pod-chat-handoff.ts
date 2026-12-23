@@ -187,23 +187,22 @@ async function leavePod(deps: PodSessionDeps, start: PodChatStart): Promise<void
   })
   forgetPodRoutes()
   savePodChatStart(deps.userDataPath, sessionId, null)
-  // Suspending under a chat still on its way in would fail its start.
-  if (!otherChats(deps, sessionId, instanceId).preparing) {
+  if (!otherChats(deps, sessionId, instanceId).any) {
     await releasePod(deps, podRecord(deps.userDataPath, instanceId), environment)
   }
 }
 
-/** Whether other chats are in the pod, or on their way in. */
-function otherChats(
+/** Whether other chats are in the pod, or on their way in: it stays up while there are. */
+export function otherChats(
   deps: PodSessionDeps,
   sessionId: string,
   instanceId: string
-): { any: boolean; preparing: boolean } {
+): { any: boolean } {
   const preparing = listPodChatStarts(deps.userDataPath).some(
     (start) => start.instanceId === instanceId && start.sessionId !== sessionId && !start.cancelled
   )
   const held = podRecord(deps.userDataPath, instanceId)?.podChatIds ?? []
-  return { preparing, any: preparing || held.some((chat) => chat !== sessionId) }
+  return { any: preparing || held.some((chat) => chat !== sessionId) }
 }
 
 /** False when the pod may still exist, so whoever owns it is kept to try again. */
