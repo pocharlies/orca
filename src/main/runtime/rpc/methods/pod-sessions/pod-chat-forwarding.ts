@@ -2,6 +2,9 @@ import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-envir
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import {
+  currentPodRoutes,
+  onPodRoutesChanged,
+  podStatusEvents,
   renameWorkspace,
   type PodCallRoute,
   type PodRoute
@@ -63,7 +66,81 @@ export async function answerFromPod(
   return fromPod(pod, response.result)
 }
 
-/** Relays one chat's stream from its pod until the client unsubscribes or disconnects. */
+/** Subscribes on the pod's Orca; `ended` runs once, when that stream stops for any reason but
+ *  the returned close. */
+function subscribeToPod(
+  environment: string,
+  method: string,
+  params: unknown,
+  emit: (result: unknown) => void,
+  ended: () => void
+): () => void {
+  let closed = false
+  let close = (): void => {}
+  const stop = (): void => {
+    if (!closed) {
+      closed = true
+      close()
+      ended()
+    }
+  }
+  void import('../../../../ipc/runtime-environments/requests/runtime-environment-transport-routing')
+    .then(({ subscribeRuntimeEnvironment }) =>
+      subscribeRuntimeEnvironment(
+        getAppEnvironment().getPath('userData'),
+        environment,
+        method,
+        params,
+        CALL_TIMEOUT_MS,
+        {
+          onEvent: (event) => {
+            if (closed) {
+              return
+            }
+            if (event.type === 'response' && event.response.ok) {
+              emit(event.response.result)
+            } else if (event.type !== 'binary') {
+              stop()
+            }
+          },
+          onClose: stop
+        }
+      )
+    )
+    .then((subscription) => {
+      if (closed) {
+        subscription.close()
+      } else {
+        close = () => subscription.close()
+      }
+    })
+    .catch((error: unknown) => {
+      console.warn(`[pod-sessions] no ${method} stream from ${environment}`, error)
+      stop()
+    })
+  return () => {
+    closed = true
+    close()
+  }
+}
+
+/** Runs `onRelease` when the client unsubscribes or disconnects. */
+function holdSubscription(context: RpcContext, id: string, onRelease: () => void): () => void {
+  const { runtime, connectionId, signal } = context
+  const release = (): void => runtime.cleanupSubscription(id)
+  runtime.registerSubscriptionCleanup(
+    id,
+    () => {
+      signal?.removeEventListener('abort', release)
+      onRelease()
+    },
+    connectionId
+  )
+  signal?.addEventListener('abort', release, { once: true })
+  return release
+}
+
+/** Relays one chat's stream from its pod. */
 export async function streamFromPod(
   route: PodCallRoute,
   method: string,
@@ -75,58 +152,71 @@ export async function streamFromPod(
   if (route.kind !== 'forward' || context.signal?.aborted) {
     return
   }
-  const { runtime, connectionId, signal } = context
-  const { subscribeRuntimeEnvironment } =
-    await import('../../../../ipc/runtime-environments/requests/runtime-environment-transport-routing')
-  const subscriptionId = structuredAgentSessionSubscriptionId(context, route.sessionId)
-  let closed = false
   let unsubscribe = (): void => {}
-  const release = (): void => runtime.cleanupSubscription(subscriptionId)
-  runtime.registerSubscriptionCleanup(
-    subscriptionId,
+  const release = holdSubscription(
+    context,
+    structuredAgentSessionSubscriptionId(context, route.sessionId),
     () => {
-      if (closed) {
-        return
-      }
-      closed = true
-      signal?.removeEventListener('abort', release)
       unsubscribe()
       emit({ type: 'end' })
-    },
-    connectionId
+    }
   )
-  signal?.addEventListener('abort', release, { once: true })
-  const subscription = await subscribeRuntimeEnvironment(
-    getAppEnvironment().getPath('userData'),
+  unsubscribe = subscribeToPod(
     pod.environment,
     method,
     toPod(pod, params),
-    CALL_TIMEOUT_MS,
-    {
-      onEvent: (event) => {
-        if (closed) {
-          return
-        }
-        if (event.type === 'response' && event.response.ok) {
-          emit(fromPod(pod, event.response.result))
-        } else if (event.type !== 'binary') {
-          release()
-        }
-      },
-      onClose: release
-    }
-  ).catch((error: unknown) => {
-    release()
-    throw new PodSessionError(
-      'pod_unreachable',
-      error instanceof Error ? error.message : String(error)
-    )
-  })
-  if (closed) {
-    subscription.close()
-  } else {
-    unsubscribe = () => subscription.close()
+    (result) => emit(fromPod(pod, result)),
+    release
+  )
+}
+
+/** Adds the running pods' chats to a status stream; the local ones come from its handler. */
+export function relayPodStatus(context: RpcContext, emit: (result: unknown) => void): void {
+  if (context.callerScope?.kind === 'bot-share' || context.signal?.aborted) {
+    return
   }
+  const streams = new Map<string, () => void>()
+  const follow = (): void => {
+    const live = currentPodRoutes().filter((pod) => !pod.down)
+    for (const [environment, close] of streams) {
+      if (!live.some((pod) => pod.environment === environment)) {
+        streams.delete(environment)
+        close()
+      }
+    }
+    for (const { environment } of live) {
+      if (streams.has(environment)) {
+        continue
+      }
+      const close = subscribeToPod(
+        environment,
+        'agentSession.subscribeStatus',
+        null,
+        (event) => {
+          const pod = currentPodRoutes().find((route) => route.environment === environment)
+          for (const frame of pod ? podStatusEvents(pod, event) : []) {
+            emit(frame)
+          }
+        },
+        // Dropped here, so the next change to the pods dials it again.
+        () => streams.delete(environment)
+      )
+      streams.set(environment, close)
+    }
+  }
+  const unfollow = onPodRoutesChanged(follow)
+  holdSubscription(
+    context,
+    `agentSession.status.pods:${context.connectionId ?? 'local'}:${context.requestId}`,
+    () => {
+      unfollow()
+      for (const close of streams.values()) {
+        close()
+      }
+      streams.clear()
+    }
+  )
+  follow()
 }
 
 const restored = new WeakSet<RpcContext['runtime']>()

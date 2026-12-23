@@ -9,6 +9,12 @@ export async function answerTicketPod(
   context: RpcContext,
   emit?: (result: unknown) => void
 ): Promise<{ handled: false } | { handled: true; result: unknown }> {
+  // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
+  if (emit && method === 'agentSession.subscribeStatus') {
+    const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
+    forwarding.relayPodStatus(context, emit)
+    return { handled: false }
+  }
   const tabs = method.startsWith('session.tabs.')
   if ((!tabs && !isChatMethod(method)) || currentPodRoutes().length === 0) {
     return { handled: false }

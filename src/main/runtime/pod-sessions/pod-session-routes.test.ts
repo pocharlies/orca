@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renameWorkspace, routePodCall, type PodRoute } from './pod-session-routes'
+import { podStatusEvents, renameWorkspace, routePodCall, type PodRoute } from './pod-session-routes'
 
 const pod: PodRoute = {
   instanceId: 'INFRA-1-devops',
@@ -41,6 +41,14 @@ describe('ticket pod call routing', () => {
     ['worktree.show', { worktree: 'id:repo::/anchor' }]
   ])('leaves %s to this server', (method, params) => {
     expect(routePodCall([pod], method, params)).toBeNull()
+  })
+
+  it("adds a pod's statuses one by one, never as a snapshot that replaces the local ones", () => {
+    const session = { sessionId: 'chat-1', workspaceId: 'pod::/home/orca/repo' }
+    expect(
+      podStatusEvents(pod, { type: 'snapshot', sessions: [session, { sessionId: 'other' }] })
+    ).toEqual([{ type: 'status', session: { ...session, workspaceId: 'repo::/anchor' } }])
+    expect(podStatusEvents(pod, { type: 'removed', sessionIds: ['chat-1'] })).toEqual([])
   })
 
   it('never lets the pod workspace id reach a client', () => {

@@ -162,8 +162,18 @@ export function isChatMethod(method: string): boolean {
 // Read on every chat call, so kept until the service changes a record.
 let cached: PodRoute[] | null = null
 
+const listeners = new Set<() => void>()
+
+export function onPodRoutesChanged(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
 export function forgetPodRoutes(): void {
   cached = null
+  for (const listener of listeners) {
+    listener()
+  }
 }
 
 export function currentPodRoutes(): readonly PodRoute[] {
@@ -172,4 +182,24 @@ export function currentPodRoutes(): readonly PodRoute[] {
   }
   cached ??= podRoutes(listEphemeralVmRuntimes(getAppEnvironment().getPath('userData')))
   return cached
+}
+
+/** A pod's status frame as this server's readers get it: only its chats, one at a time, since a
+ *  snapshot would replace every chat they hold. */
+export function podStatusEvents(pod: PodRoute, event: unknown): unknown[] {
+  const type = field(event, 'type')
+  const rows =
+    type === 'snapshot'
+      ? field(event, 'sessions')
+      : type === 'status'
+        ? [field(event, 'session')]
+        : []
+  return (Array.isArray(rows) ? rows : [])
+    .filter((session) => {
+      const id = field(session, 'sessionId')
+      return typeof id === 'string' && pod.sessionIds.has(id)
+    })
+    .map((session) =>
+      renameWorkspace({ type: 'status', session }, pod.podWorktreeId, pod.anchorWorktreeId)
+    )
 }
