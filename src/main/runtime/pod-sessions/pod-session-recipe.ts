@@ -1,0 +1,33 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import type { OrcaVmRecipe } from '../../../shared/workspace-setup/orca-yaml-hook-types'
+import { loadHooksAsync } from '../../workspace-hooks/hooks'
+
+export const POD_RECIPE_ID = 'k8s-pod'
+const POD_RECIPES_DIR = '/opt/orca-pods/recipes'
+
+/** The orca-pods chart mounts its scripts on the daemon; a project opts in with its state file. */
+export async function resolvePodRecipe(
+  projectPath: string,
+  recipesDir = POD_RECIPES_DIR
+): Promise<OrcaVmRecipe | null> {
+  const declared = (await loadHooksAsync(projectPath))?.environmentRecipes?.find(
+    (recipe) => recipe.id === POD_RECIPE_ID
+  )
+  if (declared) {
+    return declared
+  }
+  const stateFile = join(projectPath, 'scripts', 'orca-vm', 'k8s-state.json')
+  if (!existsSync(stateFile) || !existsSync(join(recipesDir, 'k8s-create.sh'))) {
+    return null
+  }
+  return {
+    id: POD_RECIPE_ID,
+    name: 'Kubernetes pod (orca-pods)',
+    create: join(recipesDir, 'k8s-create.sh'),
+    suspend: join(recipesDir, 'k8s-suspend.sh'),
+    resume: join(recipesDir, 'k8s-resume.sh'),
+    destroy: join(recipesDir, 'k8s-destroy.sh'),
+    timeoutSeconds: { create: 900, resume: 600, destroy: 900 }
+  }
+}

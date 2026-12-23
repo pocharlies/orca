@@ -1,0 +1,30 @@
+import { z } from 'zod'
+import { lazyZodSchema } from '../../schema/lazy-zod-schema'
+
+const Ticket = lazyZodSchema(() => z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/, 'Invalid ticket key'))
+const Name = lazyZodSchema(() => z.string().regex(/^[a-z][a-z0-9-]*$/, 'Invalid role or account'))
+
+export const PodSessionOpenParams = lazyZodSchema(() =>
+  z
+    .object({
+      ticket: Ticket,
+      role: Name,
+      jiraAccount: Name,
+      repo: z.string().min(1, 'Missing project selector'),
+      /** Only the pod: the caller starts its own worker in it. */
+      noChat: z.boolean().optional(),
+      model: z.string().min(1).optional(),
+      title: z.string().min(1).max(200).optional(),
+      /** Sent only when this call creates the chat. */
+      prompt: z.string().min(1).optional()
+    })
+    .strict()
+    .refine((value) => value.noChat || value.model, {
+      message: 'A chat needs an explicit model',
+      path: ['model']
+    })
+)
+
+export const PodSessionListParams = lazyZodSchema(() =>
+  z.object({ ticket: Ticket.optional() }).strict()
+)

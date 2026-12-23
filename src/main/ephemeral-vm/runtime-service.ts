@@ -39,6 +39,8 @@ export type ProvisionEphemeralVmRuntimeArgs = {
   expectedRefHead?: string
   orcaVersion?: string
   extraEnv?: Record<string, string>
+  /** Names the instance instead of a random id, so reopening it reaches the same machine. */
+  instanceId?: string
   now?: number
   signal?: AbortSignal
   onStdout?: (chunk: string) => void

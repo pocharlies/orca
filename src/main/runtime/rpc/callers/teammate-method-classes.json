@@ -642,6 +642,8 @@
     "terminal.unsubscribe"
   ],
   "refused": [
+    "podSession.list",
+    "podSession.open",
     "accounts.addClaudeFromConfigDir",
     "accounts.addCodexFromHome",
     "accounts.addDataFromHome",

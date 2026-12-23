@@ -1,4 +1,5 @@
 import { BotFailureError } from '../../../../shared/bots/bot-failure-copy'
+import { PodSessionError } from '../../../../shared/remote-runtime/pod-sessions'
 import { HostCopyError } from '../../../../shared/host-copy/host-copy-error'
 import { BranchSwitchCollisionError } from '../../../git/worktrees/checkout/branch-switch-target'
 import { BotItemError } from '../../../bots/bot-item-error'
@@ -199,6 +200,9 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
   if (error instanceof AgentConversationRefusal) {
     // Each is refused before anything is sent, so a retry would not change the outcome.
     return errorResponse(id, meta, error.code, message, { effectsApplied: false })
+  }
+  if (error instanceof PodSessionError) {
+    return errorResponse(id, meta, error.code, message)
   }
   if (error instanceof McpServersError) {
     return errorResponse(id, meta, error.code, message)
