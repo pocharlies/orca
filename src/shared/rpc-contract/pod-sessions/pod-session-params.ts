@@ -25,6 +25,8 @@ export const PodSessionOpenParams = lazyZodSchema(() =>
     })
 )
 
+export const PodSessionReleaseParams = lazyZodSchema(() => z.object({ ticket: Ticket }).strict())
+
 export const PodSessionListParams = lazyZodSchema(() =>
   z.object({ ticket: Ticket.optional() }).strict()
 )

@@ -644,6 +644,7 @@
   "refused": [
     "podSession.list",
     "podSession.open",
+    "podSession.release",
     "accounts.addClaudeFromConfigDir",
     "accounts.addCodexFromHome",
     "accounts.addDataFromHome",

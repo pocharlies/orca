@@ -30,6 +30,16 @@ export const POD_COMMAND_SPECS: CommandSpec[] = [
     ]
   },
   {
+    path: ['pod', 'release'],
+    summary: "Suspend a ticket's pods that have nothing active",
+    usage: 'orca pod release --ticket <KEY> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'ticket'],
+    notes: [
+      'A pod with a chat, agent, terminal or worker stays up, as does one that does not answer. The output says why.'
+    ],
+    examples: ['orca pod release --ticket INFRA-12 --json']
+  },
+  {
     path: ['pod', 'list'],
     summary: 'List ticket pods with their chat and workers',
     usage: 'orca pod list [--ticket <KEY>] [--json]',

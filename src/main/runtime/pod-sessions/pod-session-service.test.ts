@@ -35,8 +35,13 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
 
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-  function service(create: string, paired = new Set<string>()): PodSessionService {
+  function service(
+    create: string,
+    paired = new Set<string>(),
+    listed: (method: string) => Record<string, unknown> | undefined = () => undefined
+  ): PodSessionService {
     writeFileSync(join(root, 'create.sh'), create)
+    writeFileSync(join(root, 'suspend.sh'), `echo suspended >> ${join(root, 'log')}`)
     writeFileSync(join(root, 'destroy.sh'), `echo destroyed >> ${join(root, 'log')}`)
     const deps: PodSessionDeps = {
       userDataPath: root,
@@ -45,6 +50,7 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         id: 'k8s-pod',
         name: 'pod',
         create: 'bash create.sh',
+        suspend: 'bash suspend.sh',
         destroy: 'bash destroy.sh'
       }),
       environments: {
@@ -55,6 +61,10 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         }
       },
       call: async (_environment, method) => {
+        const answer = listed(method)
+        if (answer) {
+          return answer
+        }
         if (method === 'agent.list') {
           return { agents: chats.map((orcaSessionId) => ({ orcaSessionId })) }
         }
@@ -93,6 +103,42 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(third.sessionReused).toBe(true)
     expect(launches).toBe(1)
     expect(log()).toBe('created\n')
+  })
+
+  const empty: Record<string, Record<string, unknown>> = {
+    'agent.list': { agents: [], truncated: false },
+    'terminal.list': { terminals: [], truncated: false },
+    'orchestration.workerList': { workers: [] }
+  }
+
+  it.each([
+    ['a chat', 'agent.list', { agents: [{}], truncated: false }],
+    ['a terminal', 'terminal.list', { terminals: [{}], truncated: false }],
+    ['a worker', 'orchestration.workerList', { workers: [{ dispatchStatus: 'dispatched' }] }],
+    ['an incomplete list', 'terminal.list', { terminals: [], truncated: true }],
+    ['a list with no rows field', 'orchestration.workerList', {}]
+  ])('keeps a pod up with %s', async (_case, busy, answer) => {
+    let released = false
+    const sessions = service(succeeding(), new Set(), (method) =>
+      released ? (method === busy ? answer : empty[method]) : undefined
+    )
+    await sessions.open({ ...input, noChat: true })
+    released = true
+
+    const [pod] = await sessions.release('INFRA-1')
+
+    expect(pod.suspended).toBe(false)
+    expect(log()).toBe('created\n')
+  })
+
+  it('suspends a pod only when every list came back empty', async () => {
+    const sessions = service(succeeding(), new Set(), (method) => empty[method])
+    await sessions.open({ ...input, noChat: true })
+
+    expect(await sessions.release('INFRA-1')).toEqual([
+      { environment: 'orca-k8s-pod-infra-1-devops', suspended: true }
+    ])
+    expect(log()).toBe('created\nsuspended\n')
   })
 
   it('removes a new pod that failed to start and names the reason', async () => {

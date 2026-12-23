@@ -31,7 +31,7 @@ export const HOST_HANDLER_GROUPS: readonly HandlerGroup[] = [
   },
   {
     name: 'pod',
-    keys: ['pod open', 'pod list'],
+    keys: ['pod open', 'pod release', 'pod list'],
     load: async () => (await import('./pod.js')).POD_HANDLERS
   },
   {

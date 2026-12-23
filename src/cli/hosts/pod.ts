@@ -2,7 +2,11 @@ import { readTextOrFileFlag } from '../arguments/command-body-input'
 import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import type { CommandHandler } from '../dispatch/dispatch'
 import { printResult } from '../output/command-result-output'
-import type { PodSessionOpenResult, PodSessionRow } from '../../shared/remote-runtime/pod-sessions'
+import type {
+  PodSessionOpenResult,
+  PodSessionReleaseRow,
+  PodSessionRow
+} from '../../shared/remote-runtime/pod-sessions'
 
 // A pod can take minutes to schedule, clone and start.
 const OPEN_TIMEOUT_MS = 1_200_000
@@ -27,6 +31,22 @@ export const POD_HANDLERS: Record<string, CommandHandler> = {
       response,
       json,
       (opened) => `${opened.environment} ${opened.projectRoot} ${opened.orcaSessionId ?? 'no chat'}`
+    )
+  },
+  'pod release': async ({ flags, client, json }) => {
+    const response = await client.call<{ pods: PodSessionReleaseRow[] }>(
+      'podSession.release',
+      { ticket: getRequiredStringFlag(flags, 'ticket') },
+      { timeoutMs: OPEN_TIMEOUT_MS }
+    )
+    printResult(response, json, ({ pods }) =>
+      pods.length === 0
+        ? 'No running ticket pods.'
+        : pods
+            .map(
+              (pod) => `${pod.environment} ${pod.suspended ? 'suspended' : `kept: ${pod.reason}`}`
+            )
+            .join('\n')
     )
   },
   'pod list': async ({ flags, client, json }) => {

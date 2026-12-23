@@ -7,7 +7,8 @@ import {
 } from '../../../../../shared/remote-runtime/host-store/runtime-environment-store'
 import {
   PodSessionListParams,
-  PodSessionOpenParams
+  PodSessionOpenParams,
+  PodSessionReleaseParams
 } from '../../../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
@@ -89,6 +90,15 @@ export const POD_SESSION_METHODS = [
     share: 'not-shared',
     params: PodSessionOpenParams,
     handler: (params, { runtime }) => podSessions(runtime).open(params)
+  }),
+  defineMethod({
+    name: 'podSession.release',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PodSessionReleaseParams,
+    handler: async (params, { runtime }) => ({
+      pods: await podSessions(runtime).release(params.ticket)
+    })
   }),
   defineMethod({
     name: 'podSession.list',

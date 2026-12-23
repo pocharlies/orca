@@ -12,6 +12,7 @@ import {
   POD_SESSION_INSTANCE_ID,
   PodSessionError,
   type PodSessionOpenResult,
+  type PodSessionReleaseRow,
   type PodSessionRow,
   type PodSessionState
 } from '../../../shared/remote-runtime/pod-sessions'
@@ -23,6 +24,7 @@ import {
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
 import { POD_RECIPE_ID } from './pod-session-recipe'
+import { releasePod, unreachable } from './pod-session-release'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams>
 
@@ -68,8 +70,26 @@ export class PodSessionService {
 
   open(input: PodSessionOpenInput): Promise<PodSessionOpenResult> {
     const id = `${input.ticket}-${input.role}`
+    return this.queued(id, () => this.openNow(id, input))
+  }
+
+  /** Suspends each of the ticket's pods that proves it has nothing active. */
+  async release(ticket: string): Promise<PodSessionReleaseRow[]> {
+    const ids = listEphemeralVmRuntimes(this.deps.userDataPath)
+      .map((record) => record.id)
+      .filter((id) => POD_SESSION_INSTANCE_ID.exec(id)?.[1] === ticket)
+    return (
+      await Promise.all(
+        ids.map((id) =>
+          this.queued(id, () => releasePod(this.deps, this.record(id), podNameFor(id)))
+        )
+      )
+    ).filter((row) => row !== null)
+  }
+
+  private queued<T>(id: string, work: () => Promise<T>): Promise<T> {
     const previous = this.queues.get(id) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(() => this.openNow(id, input))
+    const next = previous.catch(() => undefined).then(work)
     this.queues.set(id, next)
     return next.finally(() => {
       if (this.queues.get(id) === next) {
@@ -122,7 +142,9 @@ export class PodSessionService {
       }
       return await this.connect(name, resumed.runtime, true)
     }
-    if (prior?.status === 'running' && paired && (await this.answers(name))) {
+    // A refused suspend leaves the pod up, so it is reused like a running one.
+    const up = prior?.status === 'running' || prior?.status === 'suspend_failed'
+    if (prior && up && paired && (await this.answers(name))) {
       return { environment: name, projectRoot: projectRootOf(prior), reused: true }
     }
     const started = await provisionEphemeralVmRuntime({
@@ -292,11 +314,4 @@ function projectRootOf(record: EphemeralVmRuntimeRecord): string {
   return record.recipeResult
     ? getEphemeralVmRecipeResultConnection(record.recipeResult).projectRoot
     : ''
-}
-
-function unreachable(environment: string, error: unknown): PodSessionError {
-  return new PodSessionError(
-    'pod_unreachable',
-    `The Orca in ${environment} did not answer: ${error instanceof Error ? error.message : String(error)}`
-  )
 }

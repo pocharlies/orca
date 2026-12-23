@@ -44,6 +44,13 @@ export type PodSessionOpenResult = {
   sessionReused: boolean
 }
 
+export type PodSessionReleaseRow = {
+  environment: string
+  suspended: boolean
+  /** Why it stayed up. */
+  reason?: string
+}
+
 export type PodSessionRow = {
   ticket: string
   role: string

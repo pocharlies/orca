@@ -881,7 +881,11 @@ import {
   PluginUpdateParams,
   PluginsPanelActionParams
 } from './plugins/plugins-params'
-import { PodSessionListParams, PodSessionOpenParams } from './pod-sessions/pod-session-params'
+import {
+  PodSessionListParams,
+  PodSessionOpenParams,
+  PodSessionReleaseParams
+} from './pod-sessions/pod-session-params'
 import {
   PreflightAgentDetection,
   PreflightAgentModels,
@@ -2358,6 +2362,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'plugins.update': PluginUpdateParams,
   'podSession.list': PodSessionListParams,
   'podSession.open': PodSessionOpenParams,
+  'podSession.release': PodSessionReleaseParams,
   'preflight.agentModels': PreflightAgentModels,
   'preflight.check': PreflightCheck,
   'preflight.detectAgents': PreflightProjectAgentDetection,
