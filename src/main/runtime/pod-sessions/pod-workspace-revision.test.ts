@@ -40,6 +40,10 @@ describe("a chat pod's view of a workspace", () => {
     await expect(podWorkspaceRevision(work)).rejects.toThrow('1 commits sin subir')
   })
 
+  it('asks nothing of a project that is not a git checkout', async () => {
+    await expect(podWorkspaceRevision(root)).resolves.toEqual({})
+  })
+
   it('refuses changes that are in no commit', async () => {
     writeFileSync(join(work, 'notes.txt'), 'only here')
 

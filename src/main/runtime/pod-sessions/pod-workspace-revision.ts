@@ -4,7 +4,8 @@ import { gitExecFileAsync } from '../../git/command-runner/git-exec-file'
 export type PodWorkspaceRevision = {
   /** Absent on a detached HEAD. */
   branch?: string
-  commit: string
+  /** Absent for a project that is not a git checkout: the recipe decides what its pod holds. */
+  commit?: string
 }
 
 /** What a chat's pod must check out to see this workspace. A pod clones from the remote, so
@@ -12,6 +13,15 @@ export type PodWorkspaceRevision = {
 export async function podWorkspaceRevision(path: string): Promise<PodWorkspaceRevision> {
   const git = async (...args: string[]): Promise<string> =>
     (await gitExecFileAsync(args, { cwd: path })).stdout.trim()
+  const checkout = await git('rev-parse', '--is-inside-work-tree').catch((error: unknown) => {
+    if (String(error).includes('not a git repository')) {
+      return null
+    }
+    throw error
+  })
+  if (checkout === null) {
+    return {}
+  }
   const unsaved = (await git('status', '--porcelain', '--untracked-files=all')).split('\n')
   const unpushed = Number(await git('rev-list', '--count', 'HEAD', '--not', '--remotes'))
   const missing = [
