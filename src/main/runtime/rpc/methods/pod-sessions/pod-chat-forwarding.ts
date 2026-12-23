@@ -3,6 +3,7 @@ import { structuredAgentSessionTabId } from '../../../../../shared/agent-session
 import type { RuntimeMobileSessionTabCloseResult } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { AgentListResult } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
+import { podChatStart } from '../../../pod-sessions/pod-chat-starts'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import {
   currentPodRoutes,
@@ -188,7 +189,11 @@ export function relayPodStatus(context: RpcContext, emit: (result: unknown) => v
   const streams = new Map<string, { chats: string; close: () => void }>()
   const follow = (): void => {
     const live = currentPodRoutes().filter((pod) => !pod.down)
-    const chatsOf = (pod: PodRoute): string => [...pod.sessionIds].join()
+    // A chat still being handed over does not count yet: counting it then brings a snapshot
+    // that replaces its preparing row.
+    const userData = getAppEnvironment().getPath('userData')
+    const chatsOf = (pod: PodRoute): string =>
+      [...pod.sessionIds].filter((id) => !podChatStart(userData, id)).join()
     for (const [environment, stream] of streams) {
       if (!live.some((pod) => pod.environment === environment && chatsOf(pod) === stream.chats)) {
         streams.delete(environment)
