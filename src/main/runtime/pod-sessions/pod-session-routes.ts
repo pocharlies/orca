@@ -26,7 +26,7 @@ export type PodRoute = {
   providerSessionIds: ReadonlySet<string>
 }
 
-export function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRoute[] {
+function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRoute[] {
   return records.flatMap((record) =>
     record.podWorkspace && record.status !== 'cleaned' && POD_SESSION_INSTANCE_ID.test(record.id)
       ? [

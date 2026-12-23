@@ -92,8 +92,8 @@ function openingMessage(prompt: AgentLaunchParams['prompt']): {
   }
 }
 
-/** A phone's new chat in a project with a pod recipe: answered before its pod is up, and never
- *  run on this server. */
+/** A person's new chat from their app (desktop or phone) in a project with a pod recipe:
+ *  answered before its pod is up, and never run on this server. */
 export async function answerPodLaunch(
   request: RpcRequest,
   params: unknown,
