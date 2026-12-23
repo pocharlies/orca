@@ -240,6 +240,22 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\nsuspended\n')
   })
 
+  it('takes a released pod chat tab down until the pod is used again', async () => {
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    await pods.open(input)
+
+    await pods.release('INFRA-1')
+    await pods.showChats()
+    expect(shown.size).toBe(0)
+
+    writeFileSync(
+      join(root, 'resume.sh'),
+      succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
+    )
+    await pods.open(input)
+    expect([...shown]).toEqual(['chat-1'])
+  })
+
   it('never takes a chat of this server that a pod announces', async () => {
     const pods = service(succeeding())
     await pods.open(input)

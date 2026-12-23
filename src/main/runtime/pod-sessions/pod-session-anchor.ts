@@ -4,7 +4,7 @@ import {
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { POD_SESSION_INSTANCE_ID } from '../../../shared/remote-runtime/pod-sessions'
 import { PodWorktreeAnswer } from './pod-session-answers'
-import { podRecord } from './pod-session-records'
+import { podRecord, isDown } from './pod-session-records'
 import { forgetPodRoutes } from './pod-session-routes'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
 
@@ -77,13 +77,13 @@ export async function keepPodChats(
   }
 }
 
-/** A destroyed pod's chats leave their saved tabs behind: those are taken down. */
+/** A released or destroyed pod's chats leave their saved tabs behind: those are taken down. */
 export async function showPodChats(deps: PodSessionDeps): Promise<void> {
   for (const record of listEphemeralVmRuntimes(deps.userDataPath)) {
     const anchor = record.podWorkspace?.anchorWorktreeId
     if (anchor && POD_SESSION_INSTANCE_ID.test(record.id)) {
       for (const sessionId of record.podChatIds ?? []) {
-        await (record.status === 'cleaned'
+        await (record.status === 'cleaned' || isDown(record)
           ? deps.anchors.hideChat(anchor, sessionId)
           : deps.anchors.showChat(anchor, sessionId))
       }
