@@ -16,7 +16,12 @@ export const PodSessionOpenParams = lazyZodSchema(() =>
       model: z.string().min(1).optional(),
       title: z.string().min(1).max(200).optional(),
       /** Sent only when this call creates the chat. */
-      prompt: z.string().min(1).optional()
+      prompt: z.string().min(1).optional(),
+      /** A workspace of this Orca to place the ticket's under. */
+      parentWorktree: z
+        .string()
+        .regex(/^(folder|id):.+$/, 'Use folder:<id> or id:<worktreeId>')
+        .optional()
     })
     .strict()
     .refine((value) => value.noChat || value.model, {

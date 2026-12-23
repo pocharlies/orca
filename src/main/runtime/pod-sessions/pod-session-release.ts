@@ -4,6 +4,7 @@ import {
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import { suspendEphemeralVmRuntime } from '../../ephemeral-vm/runtime-service'
+import { PodListAnswer, PodWorkersAnswer } from './pod-session-answers'
 import type { PodSessionDeps } from './pod-session-service'
 
 const CALL_TIMEOUT_MS = 30_000
@@ -13,6 +14,10 @@ export function unreachable(environment: string, error: unknown): PodSessionErro
     'pod_unreachable',
     `The Orca in ${environment} did not answer: ${error instanceof Error ? error.message : String(error)}`
   )
+}
+
+export function isActiveWorker(dispatchStatus: string | undefined): boolean {
+  return dispatchStatus === 'pending' || dispatchStatus === 'dispatched'
 }
 
 /** Suspends one pod if its Orca proves it idle; null when the pod is not up. */
@@ -58,13 +63,13 @@ export async function releasePod(
 
 /** Why the pod must stay up; null only when its Orca listed everything and all of it was empty. */
 async function activity(deps: PodSessionDeps, environment: string): Promise<string | null> {
-  const ask = async (method: string): Promise<Record<string, unknown>> =>
-    (await deps.call(environment, method, {}, CALL_TIMEOUT_MS)) as Record<string, unknown>
+  const ask = (method: string): Promise<unknown> =>
+    deps.call(environment, method, {}, CALL_TIMEOUT_MS)
   for (const [method, field] of [
     ['agent.list', 'agents'],
     ['terminal.list', 'terminals']
   ]) {
-    const answer = await ask(method)
+    const answer = PodListAnswer.parse(await ask(method))
     const rows = answer[field]
     if (!Array.isArray(rows) || answer.truncated !== false) {
       return `The pod did not list all of its ${field}.`
@@ -73,12 +78,10 @@ async function activity(deps: PodSessionDeps, environment: string): Promise<stri
       return `${rows.length} ${field} active.`
     }
   }
-  const { workers, nextCursor } = await ask('orchestration.workerList')
-  if (!Array.isArray(workers) || nextCursor) {
+  const { workers, nextCursor } = PodWorkersAnswer.parse(await ask('orchestration.workerList'))
+  if (!workers || nextCursor) {
     return 'The pod did not list all of its workers.'
   }
-  const running = (workers as { dispatchStatus?: string }[]).filter(
-    (worker) => worker.dispatchStatus === 'pending' || worker.dispatchStatus === 'dispatched'
-  )
+  const running = workers.filter((worker) => isActiveWorker(worker.dispatchStatus))
   return running.length > 0 ? `${running.length} workers active.` : null
 }

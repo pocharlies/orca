@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { PodSessionService, type PodSessionDeps } from './pod-session-service'
@@ -14,6 +15,8 @@ const pairingCode = `orca://pair?code=${Buffer.from(
     publicKeyB64: Buffer.alloc(32, 7).toString('base64')
   })
 ).toString('base64url')}`
+
+const sent = z.object({ id: z.string().default(''), prompt: z.unknown().optional() })
 
 const input = {
   ticket: 'INFRA-1',
@@ -75,12 +78,12 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         if (method === 'agent.launch') {
           launches += 1
           sessions.push(`chat-${launches}`)
-          if ((params as { prompt?: unknown }).prompt) {
+          if (sent.parse(params).prompt) {
             chats.push(`chat-${launches}`)
           }
           return { outcome: { kind: 'structured', sessionId: `chat-${launches}` } }
         }
-        if (method === 'agent.show' && !sessions.includes((params as { id: string }).id)) {
+        if (method === 'agent.show' && !sessions.includes(sent.parse(params).id)) {
           throw Object.assign(new PodSessionError('pod_unreachable', 'no agent'), {
             remoteCode: 'agent_unknown'
           })
@@ -161,6 +164,27 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
       { environment: 'orca-k8s-pod-infra-1-devops', suspended: true }
     ])
     expect(log()).toBe('created\nsuspended\n')
+  })
+
+  it('lists every chat and every active worker of a pod', async () => {
+    const pods = service(succeeding(), new Set(), (method) =>
+      method === 'orchestration.workerList'
+        ? {
+            workers: [
+              { dispatchId: 'ctx_a', dispatchStatus: 'dispatched' },
+              { dispatchId: 'ctx_done', dispatchStatus: 'completed' }
+            ]
+          }
+        : undefined
+    )
+    await pods.open(input)
+    chats.push('chat-other')
+
+    const [row] = await pods.list('INFRA-1')
+
+    expect(row.chats.map((chat) => chat.orcaSessionId)).toEqual(['chat-other', 'chat-1'])
+    expect(row.orcaSessionId).toBe('chat-1')
+    expect(row.workers).toEqual([{ dispatchId: 'ctx_a', state: 'dispatched' }])
   })
 
   it('removes a new pod that failed to start and names the reason', async () => {

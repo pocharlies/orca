@@ -23,6 +23,7 @@ export const POD_HANDLERS: Record<string, CommandHandler> = {
         model: getOptionalStringFlag(flags, 'model'),
         title: getOptionalStringFlag(flags, 'title'),
         prompt: await readTextOrFileFlag(flags, cwd, 'prompt', false),
+        parentWorktree: getOptionalStringFlag(flags, 'parent-worktree'),
         ...(flags.has('no-chat') ? { noChat: true } : {})
       },
       { timeoutMs: OPEN_TIMEOUT_MS }
@@ -30,7 +31,10 @@ export const POD_HANDLERS: Record<string, CommandHandler> = {
     printResult(
       response,
       json,
-      (opened) => `${opened.environment} ${opened.projectRoot} ${opened.orcaSessionId ?? 'no chat'}`
+      (opened) =>
+        `${opened.environment} ${opened.projectRoot} ${opened.orcaSessionId ?? 'no chat'}${
+          opened.lineageError ? `\nlineage: ${opened.lineageError}` : ''
+        }`
     )
   },
   'pod release': async ({ flags, client, json }) => {

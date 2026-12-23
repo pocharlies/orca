@@ -19,7 +19,9 @@ describe('sleepWorkspace VM suspension', () => {
         livePtyIds: [],
         postStopVerified: true
       }),
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the malformed answers are the point
       callEnvironment: () => answer as never,
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the malformed answers are the point
       stopOwnChats: answer as WorkspaceSleepDeps['stopOwnChats'],
       vmWakeSettled: async () => {},
       suspendVm,

@@ -5,6 +5,7 @@ type PodSessionErrorCode =
   | 'pod_start_failed'
   | 'pod_prerequisite_missing'
   | 'pod_unreachable'
+  | 'pod_caller_not_local'
 
 export class PodSessionError extends Error {
   /** The code the pod's Orca refused with, when it answered. */
@@ -50,6 +51,8 @@ export type PodSessionOpenResult = {
   state: 'live' | 'idle'
   podReused: boolean
   sessionReused: boolean
+  /** Why the requested parent was not set; the pod and the session are there regardless. */
+  lineageError?: string
 }
 
 export type PodSessionReleaseRow = {
@@ -59,6 +62,10 @@ export type PodSessionReleaseRow = {
   reason?: string
 }
 
+export type PodSessionChat = { orcaSessionId: string; state: string }
+
+export type PodSessionWorker = { dispatchId: string; state: string }
+
 export type PodSessionRow = {
   ticket: string
   role: string
@@ -66,5 +73,6 @@ export type PodSessionRow = {
   projectRoot: string | null
   orcaSessionId: string | null
   state: PodSessionState
-  workers: { dispatchId: string; state: string }[]
+  chats: PodSessionChat[]
+  workers: PodSessionWorker[]
 }

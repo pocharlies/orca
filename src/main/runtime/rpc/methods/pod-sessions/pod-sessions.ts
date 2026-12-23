@@ -14,10 +14,13 @@ import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-owned/remote-owned-reads'
 import { resolvePodRecipe } from '../../../pod-sessions/pod-session-recipe'
+import { isActiveWorker } from '../../../pod-sessions/pod-session-release'
 import { PodSessionService, type PodSessionDeps } from '../../../pod-sessions/pod-session-service'
-import { defineMethod } from '../../core'
+import { defineMethod, type RpcContext } from '../../core'
 
 const WORKER_ROWS = 500
+
+type RemoteRow = { dispatchId: string; dispatchStatus: string; server: { name: string } }
 
 const services = new WeakMap<OrcaRuntimeService, PodSessionService>()
 
@@ -28,6 +31,17 @@ function podSessions(runtime: OrcaRuntimeService): PodSessionService {
     services.set(runtime, service)
   }
   return service
+}
+
+/** The one place that decides who may drive ticket pods: local callers, never a paired device. */
+function podSessionsFor({ runtime, pairedDeviceId }: RpcContext): PodSessionService {
+  if (pairedDeviceId !== undefined) {
+    throw new PodSessionError(
+      'pod_caller_not_local',
+      'Ticket pods are driven by local callers only.'
+    )
+  }
+  return podSessions(runtime)
 }
 
 function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
@@ -62,23 +76,13 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
       return response.result
     },
     workersOn: async (environment) => {
-      const page = await withRemoteWorkerRows(
-        runtime,
-        {},
-        { workers: [], page: { total: 0 } },
-        WORKER_ROWS
-      )
-      const rows = page.workers as {
-        dispatchId: string
-        dispatchStatus: string
-        server: { name: string }
-      }[]
-      return rows
-        .filter(
-          (row) =>
-            row.server.name === environment &&
-            (row.dispatchStatus === 'pending' || row.dispatchStatus === 'dispatched')
-        )
+      const empty: { workers: RemoteRow[]; page: { total: number } } = {
+        workers: [],
+        page: { total: 0 }
+      }
+      const { workers } = await withRemoteWorkerRows(runtime, {}, empty, WORKER_ROWS)
+      return workers
+        .filter((row) => row.server.name === environment && isActiveWorker(row.dispatchStatus))
         .map((row) => ({ dispatchId: row.dispatchId, state: row.dispatchStatus }))
     },
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -91,15 +95,15 @@ export const POD_SESSION_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PodSessionOpenParams,
-    handler: (params, { runtime }) => podSessions(runtime).open(params)
+    handler: async (params, context) => podSessionsFor(context).open(params)
   }),
   defineMethod({
     name: 'podSession.release',
     permission: 'workspace',
     share: 'not-shared',
     params: PodSessionReleaseParams,
-    handler: async (params, { runtime }) => ({
-      pods: await podSessions(runtime).release(params.ticket)
+    handler: async (params, context) => ({
+      pods: await podSessionsFor(context).release(params.ticket)
     })
   }),
   defineMethod({
@@ -107,8 +111,8 @@ export const POD_SESSION_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PodSessionListParams,
-    handler: async (params, { runtime }) => ({
-      sessions: await podSessions(runtime).list(params.ticket)
+    handler: async (params, context) => ({
+      sessions: await podSessionsFor(context).list(params.ticket)
     })
   })
 ]

@@ -13,7 +13,8 @@ import {
   type PodSessionOpenResult,
   type PodSessionReleaseRow,
   type PodSessionRow,
-  type PodSessionState
+  type PodSessionState,
+  type PodSessionWorker
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import type { OrcaVmRecipe } from '../../../shared/workspace-setup/orca-yaml-hook-types'
@@ -22,7 +23,7 @@ import {
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
-import { ensurePodChat, openChats } from './pod-session-chats'
+import { ensurePodChat, runningPodContents } from './pod-session-chats'
 import { POD_RECIPE_ID } from './pod-session-recipe'
 import { releasePod, unreachable } from './pod-session-release'
 
@@ -39,7 +40,8 @@ export type PodSessionDeps = {
   }
   /** Calls the Orca that runs in a pod; rejects when it does not answer. */
   call(environment: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
-  workersOn(environment: string): Promise<{ dispatchId: string; state: string }[]>
+  /** Workers this Orca dispatched to the pod. */
+  workersOn(environment: string): Promise<PodSessionWorker[]>
   wait(ms: number): Promise<void>
 }
 
@@ -112,7 +114,10 @@ export class PodSessionService {
         orcaSessionId: session?.id ?? null,
         state: session ? 'live' : 'idle',
         podReused: pod.reused,
-        sessionReused: session?.reused ?? false
+        sessionReused: session?.reused ?? false,
+        ...(input.parentWorktree
+          ? { lineageError: 'Placing a pod under a parent workspace is not available yet.' }
+          : {})
       }
     } finally {
       this.preparing.delete(id)
@@ -240,27 +245,34 @@ export class PodSessionService {
       }
     }
     let state: PodSessionState = 'unknown'
-    let orcaSessionId: string | null = null
+    let contents: Pick<PodSessionRow, 'chats' | 'workers'> | null = null
+    const recorded = record?.agentSessionId
     if (this.preparing.has(id) || record?.status === 'provisioning') {
       state = 'preparing'
     } else if (record?.status === 'suspended') {
       state = 'suspended'
-      orcaSessionId = record.agentSessionId ?? null
+      contents = {
+        chats: recorded ? [{ orcaSessionId: recorded, state: 'suspended' }] : [],
+        workers: await this.deps.workersOn(environment)
+      }
     } else if (record?.status === 'running') {
-      const chats = await openChats(this.deps, environment).catch(() => null)
-      if (chats) {
-        orcaSessionId = record.agentSessionId ?? chats[0] ?? null
-        state = chats.length > 0 ? 'live' : 'idle'
+      const { open, chats, workers } = await runningPodContents(this.deps, environment, recorded)
+      contents = { chats, workers }
+      if (open !== null) {
+        state = open > 0 ? 'live' : 'idle'
       }
     }
+    const chats = contents?.chats ?? []
+    const main = chats.find((chat) => chat.orcaSessionId === recorded) ?? chats[0]
     return {
       ticket,
       role,
       environment: record?.recipeResult ? environment : null,
       projectRoot: record?.recipeResult ? projectRootOf(record) : null,
-      orcaSessionId,
+      orcaSessionId: main?.orcaSessionId ?? null,
       state,
-      workers: await this.deps.workersOn(environment)
+      chats,
+      workers: contents?.workers ?? (await this.deps.workersOn(environment))
     }
   }
 

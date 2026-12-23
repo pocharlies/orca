@@ -1,18 +1,25 @@
 import { randomBytes } from 'node:crypto'
-import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
-import { unreachable } from './pod-session-release'
+import {
+  PodSessionError,
+  type PodSessionChat,
+  type PodSessionWorker
+} from '../../../shared/remote-runtime/pod-sessions'
+import { PodAgentsAnswer, PodLaunchAnswer, PodWorkersAnswer } from './pod-session-answers'
+import { isActiveWorker, unreachable } from './pod-session-release'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
-
-type PodAgents = { agents?: { orcaSessionId?: string | null; kind?: string }[] }
 
 const CALL_TIMEOUT_MS = 30_000
 const LAUNCH_TIMEOUT_MS = 180_000
 
-export async function openChats(deps: PodSessionDeps, environment: string): Promise<string[]> {
-  const list = (await deps.call(environment, 'agent.list', {}, CALL_TIMEOUT_MS)) as PodAgents
+async function openChats(deps: PodSessionDeps, environment: string): Promise<PodSessionChat[]> {
+  const list = PodAgentsAnswer.parse(
+    await deps.call(environment, 'agent.list', {}, CALL_TIMEOUT_MS)
+  )
   // The list also carries the terminal agents of workers, which are never the pod's chat.
   return (list.agents ?? []).flatMap((agent) =>
-    agent.kind === 'chat' && agent.orcaSessionId ? [agent.orcaSessionId] : []
+    agent.kind === 'chat' && agent.orcaSessionId
+      ? [{ orcaSessionId: agent.orcaSessionId, state: agent.state ?? 'unknown' }]
+      : []
   )
 }
 
@@ -32,6 +39,43 @@ async function hasChat(
   }
 }
 
+/** Active workers: the ones this Orca dispatched to the pod and the ones launched inside it. */
+async function podWorkers(deps: PodSessionDeps, environment: string): Promise<PodSessionWorker[]> {
+  const answer = await deps
+    .call(environment, 'orchestration.workerList', {}, CALL_TIMEOUT_MS)
+    .catch(() => null)
+  const inside = PodWorkersAnswer.safeParse(answer).data?.workers ?? []
+  const rows = inside.flatMap(({ dispatchId, dispatchStatus }) =>
+    dispatchId && dispatchStatus && isActiveWorker(dispatchStatus)
+      ? [{ dispatchId, state: dispatchStatus }]
+      : []
+  )
+  const all = [...rows, ...(await deps.workersOn(environment))]
+  return [...new Map(all.map((worker) => [worker.dispatchId, worker])).values()]
+}
+
+/** What a running pod holds; `open` is null when its Orca did not list its chats. */
+export async function runningPodContents(
+  deps: PodSessionDeps,
+  environment: string,
+  recorded: string | undefined
+): Promise<{ open: number | null; chats: PodSessionChat[]; workers: PodSessionWorker[] }> {
+  const listed = await openChats(deps, environment).catch(() => null)
+  if (!listed) {
+    return { open: null, chats: [], workers: await deps.workersOn(environment) }
+  }
+  const chats = [...listed]
+  // A chat with no prompt has no tab, so only asking by id finds it.
+  if (
+    recorded &&
+    !listed.some((chat) => chat.orcaSessionId === recorded) &&
+    (await hasChat(deps, environment, recorded).catch(() => false))
+  ) {
+    chats.push({ orcaSessionId: recorded, state: 'idle' })
+  }
+  return { open: listed.length, chats, workers: await podWorkers(deps, environment) }
+}
+
 export async function ensurePodChat(
   deps: PodSessionDeps,
   pod: Pod,
@@ -45,9 +89,9 @@ export async function ensurePodChat(
     throw unreachable(pod.environment, error)
   })
   if (existing) {
-    return { id: existing, reused: true }
+    return { id: existing.orcaSessionId, reused: true }
   }
-  const launched = (await deps.call(
+  const answer = await deps.call(
     pod.environment,
     'agent.launch',
     {
@@ -59,7 +103,8 @@ export async function ensurePodChat(
       ...(input.prompt ? { prompt: { text: input.prompt, delivery: 'submit' } } : {})
     },
     LAUNCH_TIMEOUT_MS
-  )) as { outcome?: { kind?: string; sessionId?: string }; receipt?: { detail?: string } }
+  )
+  const launched = PodLaunchAnswer.parse(answer)
   const sessionId = launched.outcome?.kind === 'structured' && launched.outcome.sessionId
   if (!sessionId) {
     throw new PodSessionError(
