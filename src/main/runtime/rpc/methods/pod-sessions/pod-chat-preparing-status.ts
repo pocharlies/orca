@@ -11,13 +11,17 @@ import type { RpcContext } from '../../core'
 import { note, queuedMessages, revision } from './pod-chat-preparing-view'
 
 function statusRow(start: PodChatStart): AgentSessionStatusSummary {
-  const text = queuedMessages(start)[0]?.body.blocks[0]
+  const opening = field(field(start.firstMessage, 'body'), 'blocks')
+  const block: unknown = Array.isArray(opening)
+    ? opening[0]
+    : queuedMessages(start)[0]?.body.blocks[0]
+  const text = field(block, 'text')
   return {
     sessionId: start.sessionId,
     workspaceId: start.worktreeId,
     agent: 'claude',
     status: start.error ? 'idle' : 'working',
-    latestPrompt: text?.type === 'text' ? text.text : '',
+    latestPrompt: typeof text === 'string' ? text : '',
     lastAssistantMessage: note(start),
     updatedAt: start.createdAt + revision(start),
     ...(start.error

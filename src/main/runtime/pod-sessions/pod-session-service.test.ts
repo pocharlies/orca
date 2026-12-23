@@ -107,6 +107,7 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         return method === 'worktree.show' ? { worktree: { id: 'pod::/repo' } } : {}
       },
       workersOn: async () => [],
+      workspaceRevision: async () => ({ commit: 'a'.repeat(40), branch: 'feature' }),
       anchors: {
         ensure: async (_repoId, name, current) => current ?? `repo::/anchors/${name}`,
         setParent: async () => {},

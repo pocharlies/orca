@@ -16,7 +16,9 @@ import { AgentConversationRefusal } from '../../../agent-conversations/agent-con
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-owned/remote-owned-reads'
+import { resumePodChats } from '../../../pod-sessions/pod-chat-handoff'
 import { resolvePodRecipe } from '../../../pod-sessions/pod-session-recipe'
+import { podWorkspaceRevision } from '../../../pod-sessions/pod-workspace-revision'
 import { isActiveWorker } from '../../../pod-sessions/pod-session-release'
 import { PodSessionService, type PodSessionDeps } from '../../../pod-sessions/pod-session-service'
 import { OWNER_RPC_CALLER_SCOPE } from '../../callers/rpc-caller-scope'
@@ -33,7 +35,7 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
   if (!service) {
     service = new PodSessionService(podSessionDeps(runtime))
     services.set(runtime, service)
-    service.resumeChats()
+    resumePodChats(getAppEnvironment().getPath('userData'), service)
   }
   return service
 }
@@ -95,6 +97,8 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
         .filter((row) => row.server.name === environment && isActiveWorker(row.dispatchStatus))
         .map((row) => ({ dispatchId: row.dispatchId, state: row.dispatchStatus }))
     },
+    workspaceRevision: async (worktreeId) =>
+      podWorkspaceRevision((await runtime.showManagedWorktree(`id:${worktreeId}`)).path),
     anchors: {
       ensure: async (repoId, name, current) => {
         const kept =

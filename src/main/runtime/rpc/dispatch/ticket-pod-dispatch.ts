@@ -30,6 +30,13 @@ export async function answerTicketPod(
     const preparing = await import('../methods/pod-sessions/pod-chat-preparing-status')
     return { handled: false, emit: preparing.withPreparingStatus(context, emit) }
   }
+  if (method === 'agent.launch' || method === 'agent.launchReplay') {
+    const launch = await import('../methods/pod-sessions/pod-chat-launch')
+    const answer = await launch.answerPodLaunch(request, params, context)
+    if (answer.handled) {
+      return answer
+    }
+  }
   if (method.startsWith('agentSession.') || method === 'session.tabs.close') {
     const preparing = await import('../methods/pod-sessions/pod-chat-preparing')
     const answer = await preparing.answerPreparingChat(request, params, context, emit)

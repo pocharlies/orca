@@ -9,11 +9,11 @@ import {
   savePodChatStart,
   type PodChatStart
 } from '../../../pod-sessions/pod-chat-starts'
-import { resolvePodRecipe } from '../../../pod-sessions/pod-session-recipe'
 import { currentPodRoutes, field, routePodCall } from '../../../pod-sessions/pod-session-routes'
 import { isPersonRpcCaller } from '../../callers/rpc-caller-identity'
 import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
+import { beginPodChat, podChatWorkspace } from './pod-chat-begin'
 import { answerFromPod, streamFromPod } from './pod-chat-forwarding'
 import { attached, cursor, page, PREPARING, queuedMessages } from './pod-chat-preparing-view'
 import { podSessions } from './pod-sessions'
@@ -42,19 +42,8 @@ async function answerCreate(method: string, params: unknown, context: RpcContext
   ) {
     return UNHANDLED
   }
-  const selector = field(params, 'worktree')
-  if (typeof selector !== 'string') {
-    return UNHANDLED
-  }
-  // A selector or project this server cannot resolve is left to the method, which fails on it.
-  const found = await context.runtime
-    .showManagedWorktree(selector, undefined, { matchFolders: true })
-    .then(async (worktree) => ({
-      worktree,
-      repo: await context.runtime.showRepo(`id:${worktree.repoId}`)
-    }))
-    .catch(() => null)
-  if (!found || !(await resolvePodRecipe(found.repo.path))) {
+  const workspace = await podChatWorkspace(context, field(params, 'worktree'))
+  if (!workspace) {
     return UNHANDLED
   }
   const agent = field(params, 'agent')
@@ -81,27 +70,16 @@ async function answerCreate(method: string, params: unknown, context: RpcContext
     }
     return { handled: true, result: attached(known, true) }
   }
-  const role = process.env.ORCA_POD_CHAT_ROLE || 'cto'
-  const createdAt = Date.now()
-  const start: PodChatStart = {
+  const start = await beginPodChat(context, workspace, {
     sessionId,
-    instanceId: `CHAT-${createdAt}-${role}`,
-    role,
-    repoId: found.repo.id,
-    worktreeId: found.worktree.id,
     fingerprint,
-    createdAt,
-    queued: [],
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: validated by the create params
     options: field(params, 'options') as PodChatStart['options'],
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: validated by the create params
     optionsMode: field(params, 'optionsMode') as PodChatStart['optionsMode'],
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: validated by the create params
     firstMessage: field(params, 'firstMessage') as PodChatStart['firstMessage']
-  }
-  savePodChatStart(userData(), sessionId, start)
-  await context.runtime.showRemoteChatTab(start.worktreeId, sessionId)
-  void podSessions(context.runtime).startChat(sessionId)
+  })
   return { handled: true, result: attached(start, false) }
 }
 

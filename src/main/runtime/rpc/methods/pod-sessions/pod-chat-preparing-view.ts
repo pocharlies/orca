@@ -27,18 +27,33 @@ export const cursor = (start: PodChatStart): { epoch: string; sequence: number }
 export function queuedMessages(
   start: PodChatStart
 ): NonNullable<AgentSessionHistoryPage['queuedMessages']> {
-  const first = start.firstMessage
-  const all = [
-    ...(first ? [{ id: field(first, 'clientMessageId'), body: field(first, 'body') }] : []),
-    ...start.queued.map((sent) => ({ id: sent.envelope.clientOperationId, body: sent.body }))
-  ]
-  return all.map((message, index) => ({
-    messageId: String(message.id),
+  return start.queued.map((sent, index) => ({
+    messageId: sent.envelope.clientOperationId,
     position: index + 1,
     state: 'waiting',
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a send body, validated on arrival
-    body: message.body as NonNullable<AgentSessionHistoryPage['queuedMessages']>[number]['body']
+    body: sent.body as NonNullable<AgentSessionHistoryPage['queuedMessages']>[number]['body']
   }))
+}
+
+/** The opening message is already a turn of the transcript; only later sends wait in the queue. */
+function openingItem(start: PodChatStart): AgentSessionHistoryPage['items'] {
+  const id = field(start.firstMessage, 'clientMessageId')
+  return typeof id === 'string'
+    ? [
+        {
+          itemId: id,
+          revision: 1,
+          sequence: 0,
+          observedAt: start.createdAt,
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a send body, validated on arrival
+          body: field(
+            start.firstMessage,
+            'body'
+          ) as AgentSessionHistoryPage['items'][number]['body']
+        }
+      ]
+    : []
 }
 
 export function page(start: PodChatStart): AgentSessionHistoryPage {
@@ -49,6 +64,7 @@ export function page(start: PodChatStart): AgentSessionHistoryPage {
     fence: 1,
     direction: 'tail',
     items: [
+      ...openingItem(start),
       {
         itemId: 'pod-preparing',
         revision: at.sequence,

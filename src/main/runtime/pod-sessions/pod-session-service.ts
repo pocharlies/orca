@@ -23,17 +23,21 @@ import {
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
 import { discardPodChat, handOffPodChat } from './pod-chat-handoff'
-import { listPodChatStarts, podChatStart, savePodChatStart } from './pod-chat-starts'
+import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
 import { placePod, showPodChats } from './pod-session-anchor'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import { isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podRows } from './pod-session-rows'
 import { releasePod, unreachable } from './pod-session-release'
+import type { PodWorkspaceRevision } from './pod-workspace-revision'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
   /** A chat opened from a workspace stays in it, instead of in one made for the pod. */
   anchorWorktreeId?: string
+  /** What the pod checks out, when the chat's workspace is not on the recipe's own branch. */
+  branch?: string
+  commit?: string
 }
 
 export type PodSessionDeps = {
@@ -50,6 +54,8 @@ export type PodSessionDeps = {
   call(environment: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
   /** Workers this Orca dispatched to the pod. */
   workersOn(environment: string): Promise<PodSessionWorker[]>
+  /** What a pod must check out to see a local workspace; throws when it cannot see it all. */
+  workspaceRevision(worktreeId: string): Promise<PodWorkspaceRevision>
   /** The local workspace that stands in for a pod's, and the chat tabs it shows. */
   anchors: {
     ensure(repoId: string, name: string, current: string | undefined): Promise<string>
@@ -79,6 +85,10 @@ export class PodSessionService {
     return this.queued(id, () => this.openNow(id, input))
   }
 
+  hosts(sessionId: string): Promise<boolean> {
+    return this.deps.anchors.hosts(sessionId)
+  }
+
   /** A chat already answered as created: brings its pod up and hands the chat to it. */
   startChat(sessionId: string): Promise<void> {
     const start = podChatStart(this.deps.userDataPath, sessionId)
@@ -104,17 +114,6 @@ export class PodSessionService {
       void this.queued(start.instanceId, () => discardPodChat(this.deps, sessionId)).catch(
         (error: unknown) => console.warn('[pod-sessions] pod not destroyed', error)
       )
-    }
-  }
-
-  /** Carries on with what a restart left half done; a failed one waits for its next message. */
-  resumeChats(): void {
-    for (const start of listPodChatStarts(this.deps.userDataPath)) {
-      if (start.cancelled) {
-        this.dropChat(start.sessionId)
-      } else if (!start.error) {
-        void this.startChat(start.sessionId)
-      }
     }
   }
 
@@ -185,7 +184,6 @@ export class PodSessionService {
     return showPodChats(this.deps)
   }
 
-  /** Never wakes a pod: a suspended one is reported from this Orca's record alone. */
   list(ticket?: string): Promise<PodSessionRow[]> {
     return podRows(this.deps, this.preparing, ticket)
   }
@@ -261,7 +259,8 @@ export class PodSessionService {
     const paired = await this.deps.environments.has(name)
     const env = {
       ORCA_PODS_JIRA_ROLE: input.role,
-      ORCA_PODS_JIRA_CUENTA: input.jiraAccount
+      ORCA_PODS_JIRA_CUENTA: input.jiraAccount,
+      ...(input.commit ? { ORCA_REPO_COMMIT: input.commit } : {})
     }
     // Unpaired means destroyed outside this Orca, so there is nothing to resume.
     if (isDown(prior) && paired) {
@@ -279,6 +278,7 @@ export class PodSessionService {
       recipe,
       instanceId: id,
       workspaceName: id,
+      ...(input.branch ? { branch: input.branch } : {}),
       extraEnv: env
     })
     if (!started.ok) {

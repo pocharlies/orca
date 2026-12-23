@@ -7,7 +7,12 @@ import {
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { cleanupEphemeralVmRuntime } from '../../ephemeral-vm/runtime-service'
-import { podChatStart, savePodChatStart, type PodChatStart } from './pod-chat-starts'
+import {
+  listPodChatStarts,
+  podChatStart,
+  savePodChatStart,
+  type PodChatStart
+} from './pod-chat-starts'
 import { podRecord } from './pod-session-records'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
@@ -56,7 +61,10 @@ export async function handOffPodChat(
   const { instanceId, repoId, worktreeId, role } = start
   save({ error: undefined })
   try {
+    // A pod already asked for the chat has its checkout.
+    const revision = start.podCreate ? {} : await deps.workspaceRevision(worktreeId)
     const { environment } = await open({
+      ...revision,
       ticket: instanceId.slice(0, -role.length - 1),
       role,
       jiraAccount: role,
@@ -121,6 +129,20 @@ export async function handOffPodChat(
       await destroyPod(deps, instanceId)
     }
     save({ error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+/** Carries on with what a restart left half done; a failed one waits for its next message. */
+export function resumePodChats(
+  userDataPath: string,
+  service: { startChat(sessionId: string): Promise<void>; dropChat(sessionId: string): void }
+): void {
+  for (const start of listPodChatStarts(userDataPath)) {
+    if (start.cancelled) {
+      service.dropChat(start.sessionId)
+    } else if (!start.error) {
+      void service.startChat(start.sessionId)
+    }
   }
 }
 
