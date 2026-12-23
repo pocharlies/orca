@@ -110,7 +110,13 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
         if (kept) {
           return current
         }
-        const created = await runtime.createManagedWorktree({ repoSelector: `id:${repoId}`, name })
+        // The work is in the pod: a seeded shell or a setup script here would run on this server.
+        const created = await runtime.createManagedWorktree({
+          repoSelector: `id:${repoId}`,
+          name,
+          promisedAgentChat: true,
+          setupDecision: 'skip'
+        })
         return created.worktree.id
       },
       setParent: async (worktreeId, parent) => {
