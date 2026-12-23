@@ -30,7 +30,7 @@ export async function answerTicketPod(
     const preparing = await import('../methods/pod-sessions/pod-chat-preparing-status')
     return { handled: false, emit: preparing.withPreparingStatus(context, emit) }
   }
-  if (method === 'agent.launch' || method === 'agent.launchReplay') {
+  if (['agent.launch', 'agent.launchReplay', 'worktree.create'].includes(method)) {
     const launch = await import('../methods/pod-sessions/pod-chat-launch')
     const answer = await launch.answerPodLaunch(request, params, context)
     if (answer.handled) {

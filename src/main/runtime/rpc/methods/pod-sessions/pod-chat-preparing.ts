@@ -10,10 +10,10 @@ import {
   type PodChatStart
 } from '../../../pod-sessions/pod-chat-starts'
 import { currentPodRoutes, field, routePodCall } from '../../../pod-sessions/pod-session-routes'
-import { isPersonRpcCaller } from '../../callers/rpc-caller-identity'
 import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
 import { beginPodChat, podChatWorkspace } from './pod-chat-begin'
+import { isPersonsNewChat } from './pod-chat-callers'
 import { answerFromPod, streamFromPod } from './pod-chat-forwarding'
 import { attached, cursor, page, PREPARING, queuedMessages } from './pod-chat-preparing-view'
 import { podSessions } from './pod-sessions'
@@ -35,8 +35,7 @@ export function hasPodChatStarts(): boolean {
 /** Only a new chat a person opens from their app, in a project with a pod recipe, gets a pod. */
 async function answerCreate(method: string, params: unknown, context: RpcContext): Promise<Answer> {
   if (
-    !isPersonRpcCaller(context) ||
-    context.callerScope?.kind === 'bot-share' ||
+    !isPersonsNewChat(context) ||
     field(params, 'resumeFrom') !== undefined ||
     field(params, 'forkFrom') !== undefined
   ) {
