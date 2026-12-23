@@ -110,8 +110,11 @@ function sessionOf(method: string, params: unknown): string | null {
 /** Calls that start a process in the workspace they name. */
 const STARTS = new Set([
   'agentSession.create',
+  'agentSession.ensure',
   'agent.launch',
+  'agent.launchReplay',
   'terminal.create',
+  'terminal.split',
   'session.tabs.createTerminal',
   'orchestration.workerStart'
 ])
@@ -123,7 +126,12 @@ export function startSelector(method: string, params: unknown): string | null {
     return null
   }
   const worktree = field(params, 'worktree') ?? field(field(params, 'target'), 'worktree')
-  return typeof worktree === 'string' ? worktree : null
+  if (typeof worktree === 'string') {
+    return worktree
+  }
+  const id =
+    field(field(params, 'location'), 'workspaceId') ?? field(field(params, 'pane'), 'worktreeId')
+  return typeof id === 'string' ? `id:${id}` : null
 }
 
 /** Who answers a chat call: null is this server itself. A pod's chat is never answered here. */

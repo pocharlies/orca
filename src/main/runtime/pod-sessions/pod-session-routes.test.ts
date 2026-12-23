@@ -36,9 +36,18 @@ describe('ticket pod call routing', () => {
   it.each([
     ['agentSession.create', { worktree: 'path:/anchor' }],
     ['agent.launch', { target: { worktree: 'path:/anchor' } }],
+    ['agent.launchReplay', { target: { worktree: 'path:/anchor' } }],
     ['terminal.create', { worktree: 'path:/anchor' }]
   ])('names the workspace %s would start something in', (method, params) => {
     expect(startSelector(method, params)).toBe('path:/anchor')
+  })
+
+  it.each([
+    ['agentSession.create', { location: { workspaceId: 'repo::/anchor' } }],
+    ['agentSession.ensure', { location: { workspaceId: 'repo::/anchor' } }],
+    ['terminal.split', { pane: { worktreeId: 'repo::/anchor' } }]
+  ])('names the workspace %s gives by id', (method, params) => {
+    expect(startSelector(method, params)).toBe('id:repo::/anchor')
   })
 
   it.each([
