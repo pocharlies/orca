@@ -140,7 +140,15 @@ export function resumePodChats(
   userDataPath: string,
   service: { startChat(sessionId: string): Promise<void>; dropChat(sessionId: string): void }
 ): void {
-  for (const start of listPodChatStarts(userDataPath)) {
+  let starts: PodChatStart[]
+  try {
+    starts = listPodChatStarts(userDataPath)
+  } catch (error) {
+    // This runs while the server starts: an unreadable file must not stop it.
+    console.warn('[pod-sessions] chats left preparing were not read', error)
+    return
+  }
+  for (const start of starts) {
     if (start.cancelled) {
       service.dropChat(start.sessionId)
     } else if (!start.error) {
