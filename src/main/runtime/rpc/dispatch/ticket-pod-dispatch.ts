@@ -33,7 +33,11 @@ export async function answerTicketPod(
   const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
   if (tabs) {
     await forwarding.restorePodTabs(context.runtime)
-    return { handled: false }
+    const closed =
+      method === 'session.tabs.close'
+        ? await forwarding.closePodTab(request, params, context)
+        : null
+    return closed ? { handled: true, result: closed } : { handled: false }
   }
   const route = routePodCall(currentPodRoutes(), method, params)
   if (!route) {

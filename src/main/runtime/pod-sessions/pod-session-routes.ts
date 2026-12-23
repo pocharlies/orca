@@ -93,7 +93,7 @@ const FORWARDED = new Set(
     .concat('agent.show', 'agent.read', 'agent.send', 'agent.wait')
 )
 
-function field(value: unknown, key: string): unknown {
+export function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null && key in value
     ? Reflect.get(value, key)
     : undefined

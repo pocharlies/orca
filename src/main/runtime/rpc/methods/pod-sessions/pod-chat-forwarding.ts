@@ -1,9 +1,12 @@
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
+import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import type { RuntimeMobileSessionTabCloseResult } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { AgentListResult } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
 import { PodSessionError } from '../../../../../shared/remote-runtime/pod-sessions'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import {
   currentPodRoutes,
+  field,
   onPodRoutesChanged,
   podAgentRows,
   podStatusEvents,
@@ -261,4 +264,37 @@ export async function restorePodTabs(runtime: RpcContext['runtime']): Promise<vo
   // This server's restore goes first: run after, it rebuilds the lists without them.
   await runtime.restoreStructuredAgentSessionTabs()
   podSessions(runtime).showChats()
+}
+
+/** The app closes a chat by its tab: a pod chat's is closed in its pod, never only here.
+ *  Null for any other tab. */
+export async function closePodTab(
+  request: RpcRequest,
+  params: unknown,
+  context: RpcContext
+): Promise<RuntimeMobileSessionTabCloseResult | null> {
+  const tabId = field(params, 'tabId')
+  for (const pod of currentPodRoutes()) {
+    for (const sessionId of pod.sessionIds) {
+      if (
+        tabId !== `agent-session:${sessionId}` &&
+        tabId !== structuredAgentSessionTabId(sessionId)
+      ) {
+        continue
+      }
+      // Only a person's close ends the chat; a client tidying its lists does not (old phones send none).
+      const reason = field(params, 'reason')
+      if (reason !== 'user' && !(reason === undefined && context.clientKind === 'mobile')) {
+        return { closed: true, refused: true, refusalReason: 'missing-intent' }
+      }
+      await answerFromPod(
+        { kind: 'forward', pod, sessionId },
+        { ...request, method: 'agentSession.close', orchestrationRequestId: undefined },
+        { sessionId },
+        context
+      )
+      return { closed: true, retirementConfirmed: true }
+    }
+  }
+  return null
 }
