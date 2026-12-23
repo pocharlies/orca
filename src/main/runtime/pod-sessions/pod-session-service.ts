@@ -28,7 +28,7 @@ import { ensurePodChat } from './pod-session-chats'
 import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
 import { notePodConversations } from './pod-provider-sessions'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
-import { isDown, podRecord, projectRootOf } from './pod-session-records'
+import { heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podRows } from './pod-session-rows'
 import { answers, releasePod, unreachable } from './pod-session-release'
 import type { PodWorkspaceRevision } from './pod-workspace-revision'
@@ -158,10 +158,12 @@ export class PodSessionService {
     this.preparing.add(id)
     try {
       // Read before the pod is made again, which writes its record anew.
-      const known = this.record(id)?.agentSessionId
+      const before = this.record(id)
+      const known = before?.agentSessionId
+      const held = heldChat(before)
       const pod = await this.ensurePod(id, input)
       const session = input.noChat ? null : await ensurePodChat(this.deps, pod, input, known)
-      const chat = session?.id ?? known
+      const chat = session?.id ?? held
       if (chat) {
         updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { agentSessionId: chat })
       }

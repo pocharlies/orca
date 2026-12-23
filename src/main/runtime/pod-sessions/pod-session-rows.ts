@@ -6,7 +6,7 @@ import {
 } from '../../../shared/remote-runtime/pod-sessions'
 import { keepPodChats } from './pod-session-anchor'
 import { runningPodContents } from './pod-session-chats'
-import { isDown, podRecord, projectRootOf } from './pod-session-records'
+import { heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podNameFor } from './pod-session-routes'
 import type { PodSessionDeps } from './pod-session-service'
 
@@ -46,10 +46,7 @@ async function podRow(
   }
   let state: PodSessionState = 'unknown'
   let contents: Pick<PodSessionRow, 'chats' | 'workers'> | null = null
-  // The pod still reads a closed chat by id: only one still held is asked for that way.
-  const held = record?.podChatIds
-  const last = record?.agentSessionId
-  const recorded = held && last && !held.includes(last) ? undefined : last
+  const recorded = heldChat(record)
   if (preparing || record?.status === 'provisioning') {
     state = 'preparing'
   } else if (isDown(record)) {

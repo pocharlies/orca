@@ -11,6 +11,12 @@ export function isDown(record: EphemeralVmRuntimeRecord | undefined): boolean {
   return record?.status === 'suspended' || record?.status === 'resume_failed'
 }
 
+/** The last chat opened in the pod, unless it was closed: the pod still reads a closed one by id. */
+export function heldChat(record: EphemeralVmRuntimeRecord | undefined): string | undefined {
+  const last = record?.agentSessionId
+  return record?.podChatIds && last && !record.podChatIds.includes(last) ? undefined : last
+}
+
 export function projectRootOf(record: EphemeralVmRuntimeRecord): string {
   return record.recipeResult
     ? getEphemeralVmRecipeResultConnection(record.recipeResult).projectRoot

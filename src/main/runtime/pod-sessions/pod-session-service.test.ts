@@ -260,6 +260,7 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\n')
     // The pod still reads a closed chat by id: listing must not bring its tab back.
     await pods.list('INFRA-1')
+    await pods.open({ ...input, noChat: true })
     expect(shown.has('chat-1')).toBe(false)
 
     await pods.closed('INFRA-1-devops', 'chat-2')
