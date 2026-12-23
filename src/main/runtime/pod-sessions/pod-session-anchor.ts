@@ -3,6 +3,7 @@ import {
   updateEphemeralVmRuntimeStatus
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { POD_SESSION_INSTANCE_ID } from '../../../shared/remote-runtime/pod-sessions'
+import { listPodChatStarts } from './pod-chat-starts'
 import { PodWorktreeAnswer } from './pod-session-answers'
 import { podRecord } from './pod-session-records'
 import { forgetPodRoutes } from './pod-session-routes'
@@ -20,7 +21,8 @@ export async function placePod(
 ): Promise<string | undefined> {
   const prior = podRecord(deps.userDataPath, id)?.podWorkspace
   const repo = await deps.showRepo(input.repo)
-  const anchorWorktreeId = await deps.anchors.ensure(repo.id, id, prior?.anchorWorktreeId)
+  const anchorWorktreeId =
+    input.anchorWorktreeId ?? (await deps.anchors.ensure(repo.id, id, prior?.anchorWorktreeId))
   const podWorktreeId =
     prior?.podWorktreeId ??
     PodWorktreeAnswer.parse(
@@ -32,7 +34,11 @@ export async function placePod(
       )
     ).worktree.id
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, {
-    podWorkspace: { anchorWorktreeId, podWorktreeId }
+    podWorkspace: {
+      anchorWorktreeId,
+      podWorktreeId,
+      ...(input.anchorWorktreeId || prior?.shared ? { shared: true } : {})
+    }
   })
   await keepPodChats(deps, id, chat ? [chat] : [])
   if (!input.parentWorktree) {
@@ -79,6 +85,11 @@ export async function keepPodChats(
 
 /** A released or destroyed pod's chats leave their saved tabs behind: those are taken down. */
 export async function showPodChats(deps: PodSessionDeps): Promise<void> {
+  for (const start of listPodChatStarts(deps.userDataPath)) {
+    if (!start.cancelled) {
+      await deps.anchors.showChat(start.worktreeId, start.sessionId)
+    }
+  }
   for (const record of listEphemeralVmRuntimes(deps.userDataPath)) {
     const anchor = record.podWorkspace?.anchorWorktreeId
     if (anchor && POD_SESSION_INSTANCE_ID.test(record.id)) {

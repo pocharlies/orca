@@ -13,7 +13,8 @@ const pod: PodRoute = {
   anchorWorktreeId: 'repo::/anchor',
   podWorktreeId: 'pod::/home/orca/repo',
   sessionIds: new Set(['chat-1']),
-  down: false
+  down: false,
+  shared: false
 }
 
 const forward = { kind: 'forward', pod, sessionId: 'chat-1' }
@@ -29,6 +30,14 @@ describe('ticket pod call routing', () => {
 
   it('refuses a pod chat call it has no forwarding for, instead of running it here', () => {
     expect(routePodCall([pod], 'agentSession.reveal', { sessionId: 'chat-1' })).toMatchObject({
+      kind: 'refuse'
+    })
+  })
+
+  it("never answers here a call for several chats that names a pod's", () => {
+    const params = { sessionIds: ['local-chat', 'chat-1'] }
+
+    expect(routePodCall([pod], 'agentSession.restartContinue', params)).toMatchObject({
       kind: 'refuse'
     })
   })

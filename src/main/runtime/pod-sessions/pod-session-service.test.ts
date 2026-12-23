@@ -8,6 +8,7 @@ import {
   updateEphemeralVmRuntimeStatus
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
+import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { PodSessionService, type PodSessionDeps } from './pod-session-service'
 
 const pairingCode = `orca://pair?code=${Buffer.from(
@@ -76,6 +77,9 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         pair: async (name) => {
           paired.add(name)
           return 'environment-id'
+        },
+        remove: async (name) => {
+          paired.delete(name)
         }
       },
       call: async (_environment, method, params) => {
@@ -314,5 +318,63 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     await expect(sessions.open(input)).rejects.toMatchObject({ code: 'pod_start_failed' })
 
     expect(() => log()).toThrow()
+  })
+
+  it('gives a chat answered before its pod one pod chat and its messages in order', async () => {
+    const creates: unknown[] = []
+    const accepted: string[] = []
+    let failures = 1
+    const pods = service(succeeding(), new Set(), (method) =>
+      method === 'agentSession.create' ? { ok: true, value: { fence: 3 } } : undefined
+    )
+    const deps: PodSessionDeps = Reflect.get(pods, 'deps')
+    const call = deps.call
+    deps.call = async (environment, method, params, timeoutMs) => {
+      if (method === 'agentSession.create') {
+        creates.push(params)
+      }
+      if (method === 'agentSession.send') {
+        const send = z
+          .object({ envelope: z.object({ clientOperationId: z.string() }) })
+          .parse(params)
+        if (send.envelope.clientOperationId === 'second' && failures-- > 0) {
+          throw new PodSessionError('pod_unreachable', 'gone')
+        }
+        accepted.push(send.envelope.clientOperationId)
+        return { ok: true, value: {} }
+      }
+      return await call(environment, method, params, timeoutMs)
+    }
+    const message = (id: string) => ({
+      envelope: { clientOperationId: id },
+      body: { blocks: [{ type: 'text' }] }
+    })
+    savePodChatStart(root, 'client-chat', {
+      sessionId: 'client-chat',
+      instanceId: 'CHAT-1-devops',
+      role: 'devops',
+      repoId: 'repo',
+      worktreeId: 'repo::/mine',
+      fingerprint: 'print',
+      createdAt: 1,
+      queued: [message('first'), message('second')]
+    })
+
+    await pods.startChat('client-chat')
+    expect(podChatStart(root, 'client-chat')).toMatchObject({
+      error: 'gone',
+      queued: [message('second')]
+    })
+    await pods.startChat('client-chat')
+
+    expect(accepted).toEqual(['first', 'second'])
+    expect(creates).toHaveLength(2)
+    expect(creates[1]).toEqual(creates[0])
+    expect(podChatStart(root, 'client-chat')).toBeUndefined()
+    expect(listEphemeralVmRuntimes(root)[0]).toMatchObject({
+      podChatIds: ['client-chat'],
+      podWorkspace: { anchorWorktreeId: 'repo::/mine', shared: true }
+    })
+    expect(log()).toBe('created\n')
   })
 })

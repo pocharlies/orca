@@ -33,6 +33,7 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
   if (!service) {
     service = new PodSessionService(podSessionDeps(runtime))
     services.set(runtime, service)
+    service.resumeChats()
   }
   return service
 }
@@ -68,6 +69,11 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
           source: 'ephemeral-vm'
         })
         return environment.id
+      },
+      remove: async (name) => {
+        if ((await listEnvironments(userDataPath)).some((entry) => entry.name === name)) {
+          await removeEnvironment(userDataPath, name)
+        }
       }
     },
     call: async (environment, method, params, timeoutMs) => {

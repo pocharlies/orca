@@ -22,6 +22,7 @@ export type PodRoute = {
   podWorktreeId: string
   sessionIds: ReadonlySet<string>
   down: boolean
+  shared: boolean
 }
 
 export function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRoute[] {
@@ -34,7 +35,8 @@ export function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRout
             anchorWorktreeId: record.podWorkspace.anchorWorktreeId,
             podWorktreeId: record.podWorkspace.podWorktreeId,
             sessionIds: new Set(record.podChatIds),
-            down: record.status === 'suspended' || record.status === 'resume_failed'
+            down: record.status === 'suspended' || record.status === 'resume_failed',
+            shared: record.podWorkspace.shared === true
           }
         ]
       : []
@@ -51,6 +53,7 @@ const FORWARDED = new Set(
     'acknowledgeAttention',
     'accountUsage',
     'cancel',
+    'cancelUsageLimitContinue',
     'close',
     'commands',
     'continuationContext',
@@ -80,6 +83,7 @@ const FORWARDED = new Set(
     'rename',
     'respondToApproval',
     'respondToQuestion',
+    'resumeUsageLimitContinue',
     'rewind',
     'rewindCheckpoint',
     'send',
@@ -147,7 +151,11 @@ export function routePodCall(
   if (method === 'agentSession.unsubscribe') {
     return null
   }
-  const sessionId = sessionOf(method, params)
+  // A call for several chats is never answered here for a pod's: it is refused whole.
+  const several = field(params, 'sessionIds')
+  const sessionId = Array.isArray(several)
+    ? several.find((id) => routes.some((route) => route.sessionIds.has(id)))
+    : sessionOf(method, params)
   const pod = sessionId ? routes.find((route) => route.sessionIds.has(sessionId)) : undefined
   if (!sessionId || !pod) {
     return null

@@ -184,16 +184,19 @@ export function relayPodStatus(context: RpcContext, emit: (result: unknown) => v
   if (context.callerScope?.kind === 'bot-share' || context.signal?.aborted) {
     return
   }
-  const streams = new Map<string, () => void>()
+  // By pod, with the chats it held when dialled: a new one only shows in a new snapshot.
+  const streams = new Map<string, { chats: string; close: () => void }>()
   const follow = (): void => {
     const live = currentPodRoutes().filter((pod) => !pod.down)
-    for (const [environment, close] of streams) {
-      if (!live.some((pod) => pod.environment === environment)) {
+    const chatsOf = (pod: PodRoute): string => [...pod.sessionIds].join()
+    for (const [environment, stream] of streams) {
+      if (!live.some((pod) => pod.environment === environment && chatsOf(pod) === stream.chats)) {
         streams.delete(environment)
-        close()
+        stream.close()
       }
     }
-    for (const { environment } of live) {
+    for (const pod of live) {
+      const { environment } = pod
       if (streams.has(environment)) {
         continue
       }
@@ -210,7 +213,7 @@ export function relayPodStatus(context: RpcContext, emit: (result: unknown) => v
         // Dropped here, so the next change to the pods dials it again.
         () => streams.delete(environment)
       )
-      streams.set(environment, close)
+      streams.set(environment, { chats: chatsOf(pod), close })
     }
   }
   const unfollow = onPodRoutesChanged(follow)
@@ -219,8 +222,8 @@ export function relayPodStatus(context: RpcContext, emit: (result: unknown) => v
     `agentSession.status.pods:${context.connectionId ?? 'local'}:${context.requestId}`,
     () => {
       unfollow()
-      for (const close of streams.values()) {
-        close()
+      for (const stream of streams.values()) {
+        stream.close()
       }
       streams.clear()
     }

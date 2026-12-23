@@ -22,6 +22,8 @@ import {
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
+import { discardPodChat, handOffPodChat } from './pod-chat-handoff'
+import { listPodChatStarts, podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
 import { placePod, showPodChats } from './pod-session-anchor'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
@@ -29,7 +31,10 @@ import { isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podRows } from './pod-session-rows'
 import { releasePod, unreachable } from './pod-session-release'
 
-export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams>
+export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
+  /** A chat opened from a workspace stays in it, instead of in one made for the pod. */
+  anchorWorktreeId?: string
+}
 
 export type PodSessionDeps = {
   userDataPath: string
@@ -39,6 +44,7 @@ export type PodSessionDeps = {
   environments: {
     has(name: string): Promise<boolean>
     pair(name: string, pairingCode: string): Promise<string>
+    remove(name: string): Promise<void>
   }
   /** Calls the Orca that runs in a pod; rejects when it does not answer. */
   call(environment: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
@@ -71,6 +77,45 @@ export class PodSessionService {
   open(input: PodSessionOpenInput): Promise<PodSessionOpenResult> {
     const id = `${input.ticket}-${input.role}`
     return this.queued(id, () => this.openNow(id, input))
+  }
+
+  /** A chat already answered as created: brings its pod up and hands the chat to it. */
+  startChat(sessionId: string): Promise<void> {
+    const start = podChatStart(this.deps.userDataPath, sessionId)
+    if (!start) {
+      return Promise.resolve()
+    }
+    const id = start.instanceId
+    return this.queued(id, async () => {
+      this.preparing.add(id)
+      try {
+        await handOffPodChat(this.deps, sessionId, (input) => this.openNow(id, input))
+      } finally {
+        this.preparing.delete(id)
+      }
+    }).catch((error: unknown) => console.warn('[pod-sessions] chat start failed', id, error))
+  }
+
+  /** A chat closed while preparing: whatever its pod got to be is destroyed. */
+  dropChat(sessionId: string): void {
+    const start = podChatStart(this.deps.userDataPath, sessionId)
+    if (start) {
+      savePodChatStart(this.deps.userDataPath, sessionId, { ...start, cancelled: true })
+      void this.queued(start.instanceId, () => discardPodChat(this.deps, sessionId)).catch(
+        (error: unknown) => console.warn('[pod-sessions] pod not destroyed', error)
+      )
+    }
+  }
+
+  /** Carries on with what a restart left half done; a failed one waits for its next message. */
+  resumeChats(): void {
+    for (const start of listPodChatStarts(this.deps.userDataPath)) {
+      if (start.cancelled) {
+        this.dropChat(start.sessionId)
+      } else if (!start.error) {
+        void this.startChat(start.sessionId)
+      }
+    }
   }
 
   /** Suspends each of the ticket's pods that proves it has nothing active. */

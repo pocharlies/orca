@@ -19,13 +19,23 @@ export async function answerTicketPod(
   params: unknown,
   context: RpcContext,
   emit?: (result: unknown) => void
-): Promise<{ handled: false } | { handled: true; result: unknown }> {
+): Promise<
+  { handled: false; emit?: (result: unknown) => void } | { handled: true; result: unknown }
+> {
   const { method } = request
   // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
   if (emit && method === 'agentSession.subscribeStatus') {
     const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
     forwarding.relayPodStatus(context, emit)
-    return { handled: false }
+    const preparing = await import('../methods/pod-sessions/pod-chat-preparing-status')
+    return { handled: false, emit: preparing.withPreparingStatus(context, emit) }
+  }
+  if (method.startsWith('agentSession.') || method === 'session.tabs.close') {
+    const preparing = await import('../methods/pod-sessions/pod-chat-preparing')
+    const answer = await preparing.answerPreparingChat(request, params, context, emit)
+    if (answer.handled) {
+      return answer
+    }
   }
   const tabs = method.startsWith('session.tabs.')
   const folder =
@@ -33,7 +43,11 @@ export async function answerTicketPod(
     (FOLDER_METHODS.test(method) ? field(params, 'worktree') : null)
   // Without a selector a window opens it wherever it is, which may be a pod's local workspace.
   const unnamed = method === 'terminal.create' && typeof folder !== 'string'
-  if ((!tabs && !folder && !unnamed && !isChatMethod(method)) || currentPodRoutes().length === 0) {
+  if (!tabs && !folder && !unnamed && !isChatMethod(method)) {
+    return { handled: false }
+  }
+  const starting = tabs && (await import('../methods/pod-sessions/pod-chat-preparing'))
+  if (currentPodRoutes().length === 0 && !(starting && starting.hasPodChatStarts())) {
     return { handled: false }
   }
   if (unnamed) {
@@ -74,7 +88,7 @@ async function refuseOnPodWorkspace(context: RpcContext, selector: string): Prom
         (worktree) => worktree.id,
         () => null
       )
-  if (currentPodRoutes().some((route) => route.anchorWorktreeId === id)) {
+  if (currentPodRoutes().some((route) => !route.shared && route.anchorWorktreeId === id)) {
     throw new PodSessionError(
       'pod_unreachable',
       "This workspace stands for a ticket pod: its files, git and terminals are in the pod, not here, and can't be used from this app yet."

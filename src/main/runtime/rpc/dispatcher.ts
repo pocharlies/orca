@@ -164,10 +164,11 @@ export class RpcDispatcher {
         caller,
         params
       )
-      if ((await answerTicketPod(request, params, context, emit)).handled) {
+      const podChat = await answerTicketPod(request, params, context, emit)
+      if (podChat.handled) {
         return
       }
-      const result = await method.handler(params, context, emit)
+      const result = await method.handler(params, context, podChat.emit ?? emit)
       recordRuntimeFeatureInteraction(
         this.runtime,
         request.method,

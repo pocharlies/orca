@@ -51,7 +51,12 @@ const EphemeralVmRuntimeRecipeSchema = lazyZodSchema(() =>
 
 /** Where a ticket pod's chats show on this server: a local workspace standing in for the pod's. */
 const EphemeralVmPodWorkspaceSchema = lazyZodSchema(() =>
-  z.object({ anchorWorktreeId: z.string().min(1), podWorktreeId: z.string().min(1) })
+  z.object({
+    anchorWorktreeId: z.string().min(1),
+    podWorktreeId: z.string().min(1),
+    /** The local workspace is the user's own, so its files and terminals stay usable. */
+    shared: z.boolean().optional()
+  })
 )
 
 export const EphemeralVmRuntimeRecordSchema = lazyZodSchema(() =>
