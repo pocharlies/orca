@@ -24,6 +24,10 @@ export async function releasePod(
   if (record?.status !== 'running' && record?.status !== 'suspend_failed') {
     return null
   }
+  // Without its pairing the pod was destroyed outside this Orca (`orca-pod.sh cerrar`).
+  if (!(await deps.environments.has(environment))) {
+    return null
+  }
   const kept = (reason: string): PodSessionReleaseRow => ({
     environment,
     suspended: false,

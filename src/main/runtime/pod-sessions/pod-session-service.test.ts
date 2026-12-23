@@ -182,6 +182,19 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     await expect(pods.open(input)).rejects.toMatchObject({ code: 'pod_no_capacity' })
   })
 
+  it('forgets a pod destroyed outside this Orca and makes it again', async () => {
+    const paired = new Set<string>()
+    const pods = service(succeeding(), paired, (method) => empty[method])
+    await pods.open({ ...input, noChat: true })
+    await pods.release('INFRA-1')
+    paired.clear()
+
+    expect(await pods.release('INFRA-1')).toEqual([])
+    expect(await pods.list('INFRA-1')).toEqual([])
+    expect(await pods.open({ ...input, noChat: true })).toMatchObject({ podReused: false })
+    expect(log()).toBe('created\nsuspended\ncreated\n')
+  })
+
   it('never destroys a pod this Orca already had paired', async () => {
     const sessions = service(
       `echo 'el pod ya es de otro rol' >&2; exit 1`,

@@ -133,7 +133,8 @@ export class PodSessionService {
       ORCA_PODS_JIRA_ROLE: input.role,
       ORCA_PODS_JIRA_CUENTA: input.jiraAccount
     }
-    if (prior?.status === 'suspended') {
+    // Unpaired means destroyed outside this Orca, so there is nothing to resume.
+    if (prior?.status === 'suspended' && paired) {
       const resumed = await resumeEphemeralVmRuntime({
         userDataPath,
         repoPath: repo.path,
@@ -233,6 +234,11 @@ export class PodSessionService {
       return null
     }
     const environment = podNameFor(id)
+    if (!this.preparing.has(id) && record?.status !== 'provisioning') {
+      if (!(await this.deps.environments.has(environment))) {
+        return null
+      }
+    }
     let state: PodSessionState = 'unknown'
     let orcaSessionId: string | null = null
     if (this.preparing.has(id) || record?.status === 'provisioning') {
