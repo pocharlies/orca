@@ -1,4 +1,4 @@
-export type PodSessionErrorCode =
+type PodSessionErrorCode =
   | 'pod_repo_without_recipe'
   | 'pod_role_without_jira_account'
   | 'pod_no_capacity'

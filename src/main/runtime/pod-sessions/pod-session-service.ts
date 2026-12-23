@@ -49,7 +49,7 @@ const CALL_TIMEOUT_MS = 30_000
 const REPO_ADD_ATTEMPTS = 6
 
 /** The name the recipe gives the pod (`sanitize` in orca-pods' k8s-lib.sh). */
-export function podNameFor(instanceId: string): string {
+function podNameFor(instanceId: string): string {
   return `orca-${POD_RECIPE_ID}-${instanceId}`
     .toLowerCase()
     .replaceAll('_', '-')

@@ -7,10 +7,7 @@ export const POD_RECIPE_ID = 'k8s-pod'
 const POD_RECIPES_DIR = '/opt/orca-pods/recipes'
 
 /** The orca-pods chart mounts its scripts on the daemon; a project opts in with its state file. */
-export async function resolvePodRecipe(
-  projectPath: string,
-  recipesDir = POD_RECIPES_DIR
-): Promise<OrcaVmRecipe | null> {
+export async function resolvePodRecipe(projectPath: string): Promise<OrcaVmRecipe | null> {
   const declared = (await loadHooksAsync(projectPath))?.environmentRecipes?.find(
     (recipe) => recipe.id === POD_RECIPE_ID
   )
@@ -18,16 +15,16 @@ export async function resolvePodRecipe(
     return declared
   }
   const stateFile = join(projectPath, 'scripts', 'orca-vm', 'k8s-state.json')
-  if (!existsSync(stateFile) || !existsSync(join(recipesDir, 'k8s-create.sh'))) {
+  if (!existsSync(stateFile) || !existsSync(join(POD_RECIPES_DIR, 'k8s-create.sh'))) {
     return null
   }
   return {
     id: POD_RECIPE_ID,
     name: 'Kubernetes pod (orca-pods)',
-    create: join(recipesDir, 'k8s-create.sh'),
-    suspend: join(recipesDir, 'k8s-suspend.sh'),
-    resume: join(recipesDir, 'k8s-resume.sh'),
-    destroy: join(recipesDir, 'k8s-destroy.sh'),
+    create: join(POD_RECIPES_DIR, 'k8s-create.sh'),
+    suspend: join(POD_RECIPES_DIR, 'k8s-suspend.sh'),
+    resume: join(POD_RECIPES_DIR, 'k8s-resume.sh'),
+    destroy: join(POD_RECIPES_DIR, 'k8s-destroy.sh'),
     timeoutSeconds: { create: 900, resume: 600, destroy: 900 }
   }
 }
