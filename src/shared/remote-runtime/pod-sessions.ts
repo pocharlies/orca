@@ -32,7 +32,7 @@ export function classifyPodRecipeFailure(detail: string): PodSessionErrorCode {
   }
   // A full node: the recipe's own limits, or a pod no node took (its events can be empty).
   if (
-    /Insufficient |Unschedulable|FailedScheduling|no quedó PodScheduled|no cabe otra sesión|ya tiene \d+ de \d+/i.test(
+    /Insufficient |Unschedulable|FailedScheduling|no qued\u00f3 PodScheduled|no cabe otra sesi\u00f3n|ya tiene \d+ de \d+/i.test(
       detail
     )
   ) {
