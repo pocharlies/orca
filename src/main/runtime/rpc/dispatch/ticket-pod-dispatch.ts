@@ -31,8 +31,16 @@ export async function answerTicketPod(
   const folder =
     startSelector(method, params) ??
     (FOLDER_METHODS.test(method) ? field(params, 'worktree') : null)
-  if ((!tabs && !folder && !isChatMethod(method)) || currentPodRoutes().length === 0) {
+  // Without a selector a window opens it wherever it is, which may be a pod's local workspace.
+  const unnamed = method === 'terminal.create' && typeof folder !== 'string'
+  if ((!tabs && !folder && !unnamed && !isChatMethod(method)) || currentPodRoutes().length === 0) {
     return { handled: false }
+  }
+  if (unnamed) {
+    throw new PodSessionError(
+      'pod_unreachable',
+      'Name the workspace of the new terminal: one that stands for a ticket pod cannot have one.'
+    )
   }
   if (typeof folder === 'string') {
     await refuseOnPodWorkspace(context, folder)
