@@ -8,6 +8,8 @@ import { podSleepAfterMs } from './pod-sleep-setting'
 const IdleSince = z.record(z.string(), z.number())
 
 const MAX_TIMER_MS = 2 ** 31 - 1
+/** Every keystroke is an event; the deadline is not rewritten more often than this. */
+const TOUCH_GRAIN_MS = 10_000
 
 /** Arms one shot per pod at its idle deadline; only an event moves it. */
 export class PodSleeper {
@@ -23,7 +25,11 @@ export class PodSleeper {
   /** Something happened in the pod: its idle time starts over. */
   touch(id: string): void {
     const since = Date.now()
-    this.write({ ...this.read(), [id]: since })
+    const held = this.read()
+    if (since - (held[id] ?? 0) < TOUCH_GRAIN_MS && this.timers.has(id)) {
+      return
+    }
+    this.write({ ...held, [id]: since })
     this.arm(id, since)
   }
 

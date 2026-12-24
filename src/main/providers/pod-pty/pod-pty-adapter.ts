@@ -1,18 +1,9 @@
-import { randomUUID } from 'node:crypto'
-import { posix } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
-import { relativePathInsideRoot } from '../../../shared/file-access/cross-platform-path'
-import { splitWorktreeIdForFilesystem } from '../../../shared/worktree/id'
-import {
-  WRITE_ACCEPTED,
-  writeRefused,
-  writeUnverifiable,
-  type WriteSettlement
-} from '../../../shared/terminal/pty/lifecycle/pty-write-settlement'
 import type { IPtyProvider, PtySpawnOptions } from '../pty/provider-contract'
 import type { PtySpawnResult } from '../pty/spawn-result'
 import { PodPtySurface } from './pod-pty-surface'
+import { openPodShell, podCwd, type PodShellPlace } from './pod-terminal-shell'
 import { auditPodTerminal, podTerminalGrant } from './pod-terminal-authority'
 import {
   isPodPtyId,
@@ -43,13 +34,9 @@ export type PodPtyDeps = {
   wake: (instanceId: string) => Promise<void>
   /** A person closed a shell: the pod may have nothing left to do. */
   closed: (instanceId: string) => void
+  /** A person opened a shell or typed in one. */
+  used: (instanceId: string) => void
 }
-
-const Created = lazyZodSchema(() =>
-  z.object({
-    terminal: z.object({ handle: z.string().min(1), incarnationId: z.string().nullish() })
-  })
-)
 
 const Inspected = lazyZodSchema(() =>
   z.object({
@@ -57,6 +44,8 @@ const Inspected = lazyZodSchema(() =>
     hasChildProcesses: z.boolean().optional()
   })
 )
+
+const ASLEEP = '\r\n[El pod duerme: escribe para abrir un shell nuevo]\r\n'
 
 /** Shells that run in a ticket pod and look local to every client. Never starts a process here. */
 export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
@@ -84,6 +73,10 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     }
     const size = { cols: opts.cols, rows: opts.rows }
     const known = this.deps.mappings.get(ptyId)
+    if (known?.slept) {
+      this.sizes.set(ptyId, size)
+      return this.asleep(ptyId)
+    }
     if (known) {
       const result = await this.attach(ptyId)
       this.resize(ptyId, size.cols, size.rows)
@@ -101,40 +94,64 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
         : 'This workspace has no ticket pod.'
       throw this.refuse(reason, { ptyId })
     }
-    const cwd = this.podCwd(anchor, opts.cwd, target.projectRoot, ptyId)
+    const cwd = podCwd(anchor, opts.cwd, target.projectRoot)
+    if (cwd === null) {
+      throw this.refuse('A pod terminal can only start inside its workspace.', { ptyId })
+    }
     // Returns at once on a pod that is up; waits out one being suspended.
     await this.deps.wake(target.instanceId)
-    const mapping: PodTerminalMapping = {
-      ptyId,
-      instanceId: target.instanceId,
-      anchorWorktreeId: anchor,
-      clientMutationId: randomUUID()
-    }
-    this.deps.mappings.save(mapping)
-    try {
-      const { terminal } = Created.parse(
-        await this.deps.transport.call(target.environment, 'terminal.create', {
-          worktree: `id:${target.podWorktreeId}`,
-          cwd,
-          clientMutationId: mapping.clientMutationId,
-          presentation: 'background'
-        })
-      )
-      mapping.handle = terminal.handle
-      mapping.incarnationId = terminal.incarnationId ?? undefined
-      this.deps.mappings.save(mapping)
-    } catch (error) {
-      this.deps.mappings.delete(ptyId)
-      throw error
-    }
-    auditPodTerminal('open', { pod: target.instanceId, ptyId })
     this.sizes.set(ptyId, size)
-    // After this returns, so the runtime knows the id before its first bytes.
-    setImmediate(() => this.follow(mapping, target.environment))
+    const mapping = await this.createShell(
+      { ptyId, instanceId: target.instanceId, anchorWorktreeId: anchor, cwd },
+      target
+    )
     return { id: ptyId, incarnationId: mapping.incarnationId }
   }
 
+  private async createShell(
+    place: PodShellPlace,
+    target: PodTerminalTarget
+  ): Promise<PodTerminalMapping> {
+    const mapping = await openPodShell(this.deps, place, target)
+    this.deps.used(mapping.instanceId)
+    // After this returns, so the runtime knows the id before its first bytes.
+    setImmediate(() => this.follow(mapping, target.environment))
+    return mapping
+  }
+
+  private asleep(ptyId: string): PtySpawnResult {
+    setImmediate(() => this.emitData({ id: ptyId, data: ASLEEP }))
+    return { id: ptyId, isReattach: true }
+  }
+
+  /** The pod is woken and the pane gets a new shell in the folder the old one opened in. */
+  private async reopen(
+    ptyId: string
+  ): Promise<{ mapping: PodTerminalMapping; target: PodTerminalTarget }> {
+    const slept = this.deps.mappings.get(ptyId)
+    if (!slept) {
+      throw this.refuse('That terminal no longer exists in the pod. Open a new one.', { ptyId })
+    }
+    if (slept.slept) {
+      await this.deps.wake(slept.instanceId)
+    }
+    const target = this.deps.target(slept.instanceId)
+    if (!target) {
+      throw this.refuse('That terminal no longer exists in the pod. Open a new one.', { ptyId })
+    }
+    // Keys typed while it woke find it already open.
+    const current = this.deps.mappings.get(ptyId) ?? slept
+    return {
+      mapping: current.slept ? await this.createShell(current, target) : current,
+      target
+    }
+  }
+
   async attach(ptyId: string): Promise<PtySpawnResult> {
+    this.authorize({ ptyId })
+    if (this.deps.mappings.get(ptyId)?.slept) {
+      return this.asleep(ptyId)
+    }
     const { mapping, target } = this.reach(ptyId)
     if (!(await podShellAlive(this.deps.transport, target.environment, mapping))) {
       this.gone(ptyId, {})
@@ -145,34 +162,12 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     return { id: ptyId, isReattach: true, incarnationId: mapping.incarnationId }
   }
 
-  write(ptyId: string, data: string): boolean {
-    try {
-      void this.send(ptyId, data).catch((error: unknown) =>
-        console.warn('[pod-terminal] input not delivered', ptyId, error)
-      )
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  writeWithSettlement(ptyId: string, data: string): WriteSettlement | Promise<WriteSettlement> {
-    let sent: Promise<void>
-    try {
-      sent = this.send(ptyId, data)
-    } catch {
-      return writeRefused('provider_refused_write')
-    }
-    return sent.then(
-      () => WRITE_ACCEPTED,
-      () => writeUnverifiable('transport_settlement_lost', true)
-    )
-  }
-
   resize(ptyId: string, cols: number, rows: number): void {
     try {
-      const { mapping, target } = this.reach(ptyId)
+      this.authorize({ ptyId })
+      // Kept even asleep: the next shell opens at this size.
       this.sizes.set(ptyId, { cols, rows })
+      const { mapping, target } = this.reach(ptyId)
       this.follow(mapping, target.environment)
       void this.deps.transport
         .call(target.environment, 'terminal.updateViewport', {
@@ -207,12 +202,23 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     }
   }
 
-  /** The pod was suspended or destroyed: its shells ended with it, their panes stay. */
-  forgetPod(instanceId: string): void {
+  /** The pod was suspended or destroyed: its shells ended with it, their panes stay. Asleep for
+   *  lack of use, a pane keeps its place and gets a new shell when someone types in it. */
+  forgetPod(instanceId: string, idle = false): void {
     for (const mapping of this.deps.mappings.list()) {
-      if (mapping.instanceId === instanceId) {
-        this.gone(mapping.ptyId, { hostLost: true })
+      if (mapping.instanceId !== instanceId) {
+        continue
       }
+      if (!idle) {
+        this.gone(mapping.ptyId, { hostLost: true })
+        continue
+      }
+      const { handle: _handle, incarnationId: _incarnation, ...kept } = mapping
+      this.streams.get(mapping.ptyId)?.()
+      this.streams.delete(mapping.ptyId)
+      this.writes.delete(mapping.ptyId)
+      this.deps.mappings.save({ ...kept, slept: true })
+      this.emitData({ id: mapping.ptyId, data: ASLEEP })
     }
   }
 
@@ -249,10 +255,16 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     return { mapping, target }
   }
 
-  private send(ptyId: string, data: string): Promise<void> {
-    const { mapping, target } = this.reach(ptyId)
-    this.follow(mapping, target.environment)
+  protected send(ptyId: string, data: string): Promise<void> {
+    this.authorize({ ptyId })
+    const slept = this.deps.mappings.get(ptyId)?.slept
+    const reached = slept ? undefined : this.reach(ptyId)
+    if (reached) {
+      this.deps.used(reached.mapping.instanceId)
+      this.follow(reached.mapping, reached.target.environment)
+    }
     const send = async (): Promise<void> => {
+      const { mapping, target } = reached ?? (await this.reopen(ptyId))
       await this.deps.transport.call(target.environment, 'terminal.send', {
         terminal: mapping.handle,
         text: data
@@ -315,15 +327,5 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     this.sizes.delete(ptyId)
     this.deps.mappings.delete(ptyId)
     this.emitExit({ id: ptyId, code: 0, ...how })
-  }
-
-  /** The same folder inside the pod; anything outside the workspace is refused. */
-  private podCwd(anchor: string, cwd: string | undefined, root: string, ptyId: string): string {
-    const local = splitWorktreeIdForFilesystem(anchor)?.worktreePath
-    const relative = !cwd ? '' : local ? relativePathInsideRoot(local, cwd) : null
-    if (relative === null) {
-      throw this.refuse('A pod terminal can only start inside its workspace.', { ptyId })
-    }
-    return relative ? posix.join(root, relative) : root
   }
 }

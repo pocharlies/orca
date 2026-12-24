@@ -17,7 +17,11 @@ const MappingSchema = lazyZodSchema(() =>
     clientMutationId: z.string().min(1),
     /** Absent until the pod answered the create. */
     handle: z.string().min(1).optional(),
-    incarnationId: z.string().min(1).optional()
+    incarnationId: z.string().min(1).optional(),
+    /** The folder it opened in, for the shell that replaces one lost to sleep. */
+    cwd: z.string().min(1).optional(),
+    /** Its pod sleeps: the next keystroke opens a new shell. */
+    slept: z.boolean().optional()
   })
 )
 

@@ -16,6 +16,12 @@ export function onPodTerminalClosed(listener: (instanceId: string) => void): voi
   onClosed = listener
 }
 
+let onUsed: (instanceId: string) => void = () => {}
+
+export function onPodTerminalUsed(listener: (instanceId: string) => void): void {
+  onUsed = listener
+}
+
 let onWake: ((instanceId: string) => Promise<void>) | null = null
 
 export function setPodTerminalWake(wake: (instanceId: string) => Promise<void>): void {
@@ -108,7 +114,8 @@ export function podPtyProvider(): PodPtyAdapter {
       }
       return onWake(instanceId)
     },
-    closed: (instanceId) => onClosed(instanceId)
+    closed: (instanceId) => onClosed(instanceId),
+    used: (instanceId) => onUsed(instanceId)
   })
   return adapter
 }

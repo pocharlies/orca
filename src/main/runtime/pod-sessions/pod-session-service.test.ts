@@ -425,12 +425,16 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(sent).toEqual(['agent.launch', 'agent.send', 'agent.launch'])
   })
 
+  const shell = [{ handle: 'shell', incarnationId: 'inc' }]
+
   it.each([
-    ['an idle chat', 'done', [], true],
-    ['a working chat', 'working', [], false],
-    ['a chat waiting on the person', 'blocked', [], false],
-    ['an open terminal', 'done', [{ handle: 'shell' }], false]
-  ])('lets a pod with %s sleep for lack of use: %#', async (_case, state, terminals, slept) => {
+    ['an idle chat', 'done', [], '', true],
+    ['a working chat', 'working', [], '', false],
+    ['a chat waiting on the person', 'blocked', [], '', false],
+    ['a shell at its prompt', 'done', shell, 'idle', true],
+    ['a shell with a job', 'done', shell, 'busy', false],
+    ['a shell it cannot inspect', 'done', shell, 'unknown', false]
+  ])('lets a pod with %s sleep or not: %#', async (_case, state, terminals, runningWork, slept) => {
     let opened = false
     const pods = service(succeeding(), new Set(), (method) =>
       !opened
@@ -439,7 +443,9 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
           ? { agents: [{ orcaSessionId: 'chat-1', kind: 'chat', state }], truncated: false }
           : method === 'terminal.list'
             ? { terminals, truncated: false }
-            : empty[method]
+            : method === 'terminal.inspectProcess'
+              ? { process: { runningWork } }
+              : empty[method]
     )
     await pods.open(input)
     writeFileSync(join(root, 'suspend.sh'), `cat >> ${join(root, 'payload')}`)

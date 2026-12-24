@@ -80,7 +80,7 @@ export async function releasePod(
   if (result.skipped) {
     return kept('The recipe has no suspend step.')
   }
-  deps.shellsEnded?.(record.id)
+  deps.shellsEnded?.(record.id, idle)
   return { environment, suspended: true }
 }
 
@@ -103,7 +103,7 @@ async function activity(
   if (holding.length > 0) {
     return `${holding.length} agents active.`
   }
-  const busy = idle ? await openShells(ask) : await busyShells(ask)
+  const busy = await busyShells(ask)
   if (busy > 0) {
     return `${busy} terminals active.`
   }
@@ -113,11 +113,6 @@ async function activity(
   }
   const running = workers.filter((worker) => isActiveWorker(worker.dispatchStatus))
   return running.length > 0 ? `${running.length} workers active.` : null
-}
-
-/** An open terminal is use, whatever runs in it. */
-async function openShells(ask: (method: string) => Promise<unknown>): Promise<number> {
-  return PodTerminalsAnswer.parse(await ask('terminal.list')).terminals.length
 }
 
 /** A shell at its prompt holds nothing: every other one, or one the pod cannot prove idle, does. */

@@ -24,6 +24,7 @@ import { watchPodSleepSetting } from '../../../pod-sessions/pod-sleep-setting'
 import { PodSleeper } from '../../../pod-sessions/pod-sleeper'
 import {
   onPodTerminalClosed,
+  onPodTerminalUsed,
   podPtyProvider,
   setPodTerminalWake
 } from '../../../../providers/pod-pty/pod-pty-provider'
@@ -59,7 +60,9 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
     resumePodChats(userData, service)
     flushWaiting(userData, created)
     watchPodSleepSetting(() => flushWaiting(userData, created))
-    watchPodTurns(new PodSleeper(userData, (id) => created.sleepIdle(id)))
+    const sleeper = new PodSleeper(userData, (id) => created.sleepIdle(id))
+    onPodTerminalUsed((id) => sleeper.touch(id))
+    watchPodTurns(sleeper)
   }
   return service
 }
@@ -80,8 +83,8 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
   const transport = createOrchestrationEnvironmentTransport()
   return {
     userDataPath,
-    shellsEnded: (instanceId) => {
-      podPtyProvider().forgetPod(instanceId)
+    shellsEnded: (instanceId, idle) => {
+      podPtyProvider().forgetPod(instanceId, idle)
       // Room on the node: what waited for it is tried once more.
       retryCapacity(userDataPath, (id) => {
         void podSessions(runtime)

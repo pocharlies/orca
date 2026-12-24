@@ -21,6 +21,7 @@ function harness(
 ) {
   const calls: { method: string; params: unknown }[] = []
   const woken: string[] = []
+  const used: string[] = []
   const adapter = new PodPtyAdapter({
     mappings: new PodTerminalMappings(() => folder),
     transport: {
@@ -33,9 +34,10 @@ function harness(
     targets: () => targets,
     target: (id) => targets.find((pod) => pod.instanceId === id),
     wake: async (id) => void woken.push(id),
-    closed: () => {}
+    closed: () => {},
+    used: (id) => void used.push(id)
   })
-  return { adapter, calls, woken, folder }
+  return { adapter, calls, woken, used, folder }
 }
 
 const asPerson = <T>(work: () => T): T =>
@@ -141,6 +143,42 @@ describe('pod terminal', () => {
     await expect(asPerson(() => open(later.adapter, id))).rejects.toThrow('asleep')
     expect(later.woken).toEqual([])
     expect(later.calls).toEqual([])
+  })
+
+  it('keeps the pane of a shell lost to sleep and opens a new one in its folder when typed in', async () => {
+    const { adapter, calls, woken, used } = harness()
+    const id = mintPodPtyId(ANCHOR)
+    await asPerson(() =>
+      adapter.spawn({
+        sessionId: id,
+        isNewSession: true,
+        worktreeId: ANCHOR,
+        cwd: '/srv/work/ticket/src',
+        cols: 80,
+        rows: 24
+      })
+    )
+    const exits: string[] = []
+    adapter.onExit(({ id: ended }) => void exits.push(ended))
+
+    adapter.forgetPod(POD.instanceId, true)
+    const opened = calls.length
+    await asPerson(() => adapter.attach(id))
+    expect([exits, calls.length, woken.length]).toEqual([[], opened, 1])
+
+    await asPerson(async () => {
+      adapter.write(id, 'l')
+      await adapter.writeWithSettlement(id, 's')
+    })
+
+    expect(calls.slice(opened).map((call) => call.method)).toEqual([
+      'terminal.create',
+      'terminal.send',
+      'terminal.send'
+    ])
+    expect(calls[opened].params).toMatchObject({ cwd: '/home/orca/repo/src' })
+    expect(woken).toHaveLength(2)
+    expect(used.length).toBeGreaterThan(1)
   })
 
   it('never overwrites a map it cannot read', async () => {
