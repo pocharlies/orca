@@ -22,6 +22,8 @@ export const BotItemMarkdown = memo(function BotItemMarkdown({
       variant="document"
       renderCodeBlock={NativeChatDeferredCodeBlock}
       linkifyFilePaths
+      // Why: an image URL can carry data out, and items hold text from untrusted senders.
+      renderImages={false}
       className={cn(ITEM_DENSITY, className)}
     />
   )

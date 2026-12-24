@@ -32,6 +32,8 @@ type MermaidBlockProps = {
   className?: string
   pendingContent?: React.ReactNode
   renderEnabled?: boolean
+  /** False drops the elements that would fetch an image the diagram names. */
+  renderImages?: boolean
   onRenderComplete?: () => void
   onExpand?: (diagram: RenderedMermaidDiagram) => void
 }
@@ -48,6 +50,7 @@ export default function MermaidBlock({
   className,
   pendingContent,
   renderEnabled = true,
+  renderImages = true,
   onRenderComplete,
   onExpand
 }: MermaidBlockProps): React.JSX.Element {
@@ -80,11 +83,13 @@ export default function MermaidBlock({
     try {
       const drawn = renderer(content, idPrefix)
       rememberMermaidDiagramSize(content, drawn)
-      return { svg: drawn.svg }
+      return {
+        svg: renderImages ? drawn.svg : drawn.svg.replace(/<(?:image|feImage|img)\b[^>]*>/gi, '')
+      }
     } catch (error) {
       return { error: errorMessage(error) }
     }
-  }, [content, idPrefix, loadError, renderEnabled, renderer])
+  }, [content, idPrefix, loadError, renderEnabled, renderImages, renderer])
 
   useLayoutEffect(() => {
     if (result) {
