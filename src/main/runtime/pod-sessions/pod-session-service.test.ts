@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import {
   listEphemeralVmRuntimes,
-  updateEphemeralVmRuntimeStatus
+  updateEphemeralVmRuntimeStatus,
+  upsertEphemeralVmRuntime
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { cleanupFailedEphemeralVmStart } from '../../ephemeral-vm/failed-start-cleanup'
@@ -265,6 +266,29 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     )
     expect(await pods.open({ ...input, noChat: true })).toMatchObject({ podReused: true })
     expect(log()).toBe('created\nsuspended\nresumed\n')
+  })
+
+  it('takes up a create it was cut out of, and leaves nothing if that fails', async () => {
+    const pods = service(
+      'echo "retoma=$ORCA_PODS_RETOMA" >> log; echo "Events: FailedMount secret/x" >&2; exit 1'
+    )
+    upsertEphemeralVmRuntime(root, {
+      id: 'INFRA-1-devops',
+      recipeId: 'k8s-pod',
+      repoId: 'repo',
+      repoPath: root,
+      status: 'provisioning',
+      cleanupStatus: 'not_started',
+      createdAt: 1,
+      updatedAt: 1
+    })
+
+    await expect(pods.open({ ...input, noChat: true })).rejects.toThrow(/^Algo falló al preparar/)
+
+    expect(log()).toBe('retoma=1\n')
+    expect(listEphemeralVmRuntimes(root)).toEqual([])
+    await expect(pods.open({ ...input, noChat: true })).rejects.toThrow()
+    expect(log()).toBe('retoma=1\nretoma=\n')
   })
 
   it('never opens a pod with another Jira account than its own', async () => {

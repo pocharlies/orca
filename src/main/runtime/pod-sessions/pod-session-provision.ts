@@ -31,6 +31,27 @@ import type { Pod, PodSessionOpenInput } from './pod-session-service'
 const CALL_TIMEOUT_MS = 30_000
 const REPO_ADD_ATTEMPTS = 6
 
+/** What a person reads when a recipe fails; the recipe's own output goes to the log. */
+const RECIPE_FAILED: Partial<Record<PodSessionError['code'], string>> = {
+  pod_no_capacity:
+    'No hay sitio para otro pod ahora mismo: cierra otro espacio o espera a que se duerma.',
+  pod_prerequisite_missing:
+    'A esta instalación le falta algo que el pod necesita: avisa a quien administra Orca.',
+  pod_role_without_jira_account:
+    'Este rol no tiene cuenta de Jira para su pod: avisa a quien administra Orca.'
+}
+
+function recipeError(pod: string, error: string, stderr: string): PodSessionError {
+  const output = withoutPairingOffer(stderr)
+  const code = classifyPodRecipeFailure(`${error}\n${output.slice(-4000)}`)
+  console.warn(`[pod-sessions] recipe failed pod=${pod}`, withoutPairingOffer(error), output)
+  return new PodSessionError(
+    code,
+    RECIPE_FAILED[code] ??
+      'Algo falló al preparar el pod. Si se repite, avisa a quien administra Orca: el detalle está en el log del servidor.'
+  )
+}
+
 async function resumePod(
   deps: PodSessionDeps,
   id: string,
@@ -49,8 +70,7 @@ async function resumePod(
     }
   })
   if (!resumed.ok) {
-    const detail = `${resumed.error}\n${withoutPairingOffer(stderr).slice(-4000)}`
-    throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
+    throw recipeError(podNameFor(id), resumed.error, stderr)
   }
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podReleased: false })
   return await connect(deps, podNameFor(id), resumed.runtime, true)
@@ -99,7 +119,11 @@ export async function ensurePod(
   const prior = podRecord(userDataPath, id)
   const paired = await deps.environments.has(name)
   assertPodAccount(prior, input.jiraAccount)
+  // A record with no result is a create this Orca was cut out of: it is taken up again, and the
+  // recipe removes what that create made if it fails this time.
+  const cut = prior !== undefined && !prior.recipeResult
   const env = {
+    ...(cut ? { ORCA_PODS_RETOMA: '1' } : {}),
     ORCA_PODS_JIRA_ROLE: input.role,
     ORCA_PODS_JIRA_CUENTA: input.jiraAccount,
     ...(input.commit ? { ORCA_REPO_COMMIT: input.commit } : {})
@@ -125,12 +149,11 @@ export async function ensurePod(
     extraEnv: env
   }).finally(() => keepPodState(userDataPath, id, prior))
   if (!started.ok) {
-    const detail = `${started.start.error}\n${withoutPairingOffer(started.start.stderr).slice(-4000)}`
     // The recipe removes what it made; destroying here could take a pod this Orca never knew of.
-    if (!prior && podRecord(userDataPath, id)) {
+    if ((!prior || cut) && podRecord(userDataPath, id)) {
       removeEphemeralVmRuntime(userDataPath, id)
     }
-    throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
+    throw recipeError(name, started.start.error, started.start.stderr)
   }
   return await connect(deps, name, started.runtime, false)
 }
