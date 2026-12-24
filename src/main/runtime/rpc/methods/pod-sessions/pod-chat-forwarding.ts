@@ -146,6 +146,16 @@ function holdSubscription(context: RpcContext, id: string, onRelease: () => void
   return release
 }
 
+/** The open streams of each chat, by session. */
+const openStreams = new Map<string, Set<() => void>>()
+
+/** Ends a chat's streams: the client subscribes again and is told its pod is being woken. */
+export function endPodStreams(sessionId: string): void {
+  for (const release of openStreams.get(sessionId) ?? []) {
+    release()
+  }
+}
+
 /** Relays one chat's stream from its pod. */
 export async function streamFromPod(
   route: PodCallRoute,
@@ -159,14 +169,20 @@ export async function streamFromPod(
     return
   }
   let unsubscribe = (): void => {}
+  const open = openStreams.get(route.sessionId) ?? new Set()
   const release = holdSubscription(
     context,
     structuredAgentSessionSubscriptionId(context, route.sessionId),
     () => {
+      open.delete(release)
+      if (open.size === 0) {
+        openStreams.delete(route.sessionId)
+      }
       unsubscribe()
       emit({ type: 'end' })
     }
   )
+  openStreams.set(route.sessionId, open.add(release))
   unsubscribe = subscribeToPod(
     pod.environment,
     method,

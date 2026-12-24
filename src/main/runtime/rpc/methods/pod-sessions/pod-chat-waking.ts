@@ -5,7 +5,7 @@ import { currentPodRoutes, routePodCall } from '../../../pod-sessions/pod-sessio
 import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
 import { isPersonsNewChat } from './pod-chat-callers'
-import { streamFromPod } from './pod-chat-forwarding'
+import { endPodStreams, streamFromPod } from './pod-chat-forwarding'
 import { queueForSleepingPod } from './pod-chat-queue'
 import { attached, page } from './pod-chat-preparing-view'
 import { podSessions } from './pod-sessions'
@@ -29,10 +29,14 @@ export function answerWakingChat(
     ANSWERED.has(method) && isPersonsNewChat(context)
       ? routePodCall(currentPodRoutes(), method, params)
       : null
-  if (route?.kind !== 'forward' || !route.pod.down) {
+  if (route?.kind !== 'forward') {
     return { handled: false }
   }
   const { sessionId, pod } = route
+  // A pod being suspended still reads as up, and whoever writes to it waits just the same.
+  if (!pod.down && !podSessions(context.runtime).asleep(pod.instanceId)) {
+    return { handled: false }
+  }
   // The preparing view's shapes, for a chat that has a pod already.
   const view: PodChatStart = {
     sessionId,
@@ -55,6 +59,7 @@ export function answerWakingChat(
     // Kept before the wake, which delivers it.
     const result = queueForSleepingPod(route, request, params, true)
     wakeBehind()
+    endPodStreams(sessionId)
     return { handled: true, result }
   }
   if (method === 'agentSession.subscribe') {
