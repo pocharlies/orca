@@ -249,3 +249,93 @@ describe('remote runtime client E2EE framing', () => {
     expect(rolledBack.authFramings).toEqual(['v2'])
   })
 })
+
+type Hostility = 'garbage' | 'cut-mid-handshake' | 'close-on-open'
+
+/** A pod that misbehaves at each step of the dial. */
+async function startHostileHost(kind: Hostility): Promise<TestHost> {
+  const host = await startHost('current')
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  server.on('connection', (ws: WebSocket) => {
+    if (kind === 'close-on-open') {
+      ws.close()
+      return
+    }
+    ws.on('message', () => {
+      if (kind === 'cut-mid-handshake') {
+        ws.terminate()
+        return
+      }
+      for (const frame of ['{"type":"e2ee_ready","v":2}', 'null', '{', Buffer.alloc(80, 1)]) {
+        ws.send(frame)
+      }
+    })
+  })
+  await new Promise<void>((resolve) => server.once('listening', resolve))
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  const hostile: TestHost = {
+    ...host,
+    connection: { ...host.connection, endpoint: `ws://127.0.0.1:${port}` },
+    close: () =>
+      new Promise((resolve) => {
+        for (const client of server.clients) {
+          client.terminate()
+        }
+        server.close(() => resolve())
+      })
+  }
+  openHosts.push(hostile)
+  return hostile
+}
+
+// An uncaught exception in a socket event fails the run: that is what would stop a headless server.
+describe('a misbehaving pod', () => {
+  const subscribe = (host: TestHost, onResponse: () => void, onError: (error: Error) => void) =>
+    subscribeRemoteRuntimeTransport(host.connection, 'test.subscribe', undefined, 2_000, {
+      onResponse,
+      onError
+    })
+
+  it('fails only its own calls while another pod keeps answering', async () => {
+    const healthy = await startHost('current')
+    const hostile = await Promise.all(
+      (['garbage', 'cut-mid-handshake', 'close-on-open'] as const).map(startHostileHost)
+    )
+
+    const calls = hostile.flatMap((host) => [
+      ping(host),
+      subscribe(
+        host,
+        () => {},
+        () => {}
+      )
+    ])
+    const [first, second, ...failed] = await Promise.allSettled([
+      ping(healthy),
+      ping(healthy),
+      ...calls
+    ])
+
+    expect([first, second].map((call) => call.status)).toEqual(['fulfilled', 'fulfilled'])
+    expect(failed.map((call) => call.status)).toEqual(failed.map(() => 'rejected'))
+    await expect(ping(healthy)).resolves.toBe('pong')
+  })
+
+  it('turns a consumer that throws on its answer into an error of that stream', async () => {
+    const healthy = await startHost('current')
+    const failed = vi.fn()
+
+    const subscription = await subscribe(
+      healthy,
+      () => {
+        throw new Error('consumer broke')
+      },
+      failed
+    )
+
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce())
+    subscription.close()
+    await expect(ping(healthy)).resolves.toBe('pong')
+  })
+})

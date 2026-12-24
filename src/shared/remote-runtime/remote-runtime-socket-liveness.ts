@@ -1,6 +1,8 @@
 // Half-open tunnels never emit close, preventing reconnect (#7718/#7489). Ping periodically and require any inbound activity
 // so existing close/reconnect paths run. RFC 6455 control pings work with older embedded ws servers too.
 
+import { guardSocketEvent } from './remote-runtime-socket-guard'
+
 export const REMOTE_RUNTIME_SOCKET_PING_INTERVAL_MS = 10_000
 // Detect loss just under two server heartbeat periods (15s), aligning with the host reaper.
 export const REMOTE_RUNTIME_SOCKET_LIVENESS_TIMEOUT_MS = 25_000
@@ -77,7 +79,7 @@ export function startRemoteRuntimeSocketLiveness(args: {
     }
     if (probeSentAt !== null && tickAt - probeSentAt > livenessTimeoutMs) {
       stop()
-      args.onDead('keepalive_timeout')
+      guardSocketEvent(() => args.onDead('keepalive_timeout'))
       return
     }
     if (probeSentAt === null) {
@@ -132,7 +134,7 @@ export function startRemoteRuntimeSocketLiveness(args: {
       tryPing()
       armResumeProbeTimer(now(), deathDelayMs, deadlineMs, () => {
         stop()
-        args.onDead('wake_probe_timeout')
+        guardSocketEvent(() => args.onDead('wake_probe_timeout'))
       })
     })
   }

@@ -11,6 +11,7 @@ import { REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES } from '../remote-runtime-memo
 import { remoteRuntimeUnavailableError } from './remote-runtime-request-frames'
 import { relayOnlyEndpointRefusal } from '../pairing/runtime-relay-endpoint'
 import { readSealedFrame, type RemoteRuntimeSealedFrame } from '../remote-runtime-sealed-frame'
+import { listenToSocket } from '../remote-runtime-socket-guard'
 
 export type RemoteRuntimeWebSocket = {
   ws: WebSocket
@@ -64,24 +65,26 @@ export function openRemoteRuntimeWebSocket(
       return
     }
     cleanedUp = true
-    ws.off('open', onOpen)
-    ws.off('error', onError)
-    ws.off('close', onClose)
-    ws.off('message', onMessage)
-    ws.off('pong', onPong)
-    ws.off('ping', onPing)
+    unlisten()
     // Retain an error listener for late transport errors after manual close.
     if (ws.readyState !== WebSocket.CLOSED) {
       ws.on('error', ignoreLateSocketError)
     }
   }
 
-  ws.once('open', onOpen)
-  ws.on('error', onError)
-  ws.on('close', onClose)
-  ws.on('message', onMessage)
-  ws.on('pong', onPong)
-  ws.on('ping', onPing)
+  const listeners = {
+    open: onOpen,
+    error: onError,
+    close: onClose,
+    message: onMessage,
+    pong: onPong,
+    ping: onPing
+  }
+  // The owner drops the connection and everything pending on it; terminate makes `close` follow.
+  const unlisten = listenToSocket(ws, listeners, (error) => {
+    ws.terminate()
+    callbacks.onError(ws, remoteRuntimeUnavailableError(error.message))
+  })
   return { ok: true, socket: { ws, handshake, cleanup } }
 }
 

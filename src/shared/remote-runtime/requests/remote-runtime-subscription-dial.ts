@@ -17,6 +17,7 @@ import {
   REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES
 } from '../remote-runtime-memory-limits'
 import { remoteRuntimeClientCapabilities } from '../remote-runtime-client-capabilities'
+import { guardSocketEvent, listenToSocket } from '../remote-runtime-socket-guard'
 import { RemoteRuntimeSubscriptionFrameRouter } from './remote-runtime-subscription-frame-router'
 import { RemoteRuntimeSubscriptionOutbound } from './remote-runtime-subscription-outbound'
 import { RemoteRuntimeSubscriptionRequestChannel } from './remote-runtime-subscription-request-channel'
@@ -56,6 +57,7 @@ export function dialRemoteRuntimeSubscription<TResult>({
     let closing = false
     let terminalFailure = false
     let ws: WebSocket | null = null
+    let unlisten = (): void => {}
     let liveness: RemoteRuntimeSocketLivenessMonitor | null = null
     const outbound = new RemoteRuntimeSubscriptionOutbound({
       memoryBudget: options?.outboundMemoryBudget,
@@ -96,12 +98,7 @@ export function dialRemoteRuntimeSubscription<TResult>({
         outbound.releaseOrRetainSocketMemory(null)
         return null
       }
-      socket.off('open', onOpen)
-      socket.off('error', onError)
-      socket.off('close', onClose)
-      socket.off('message', onMessage)
-      socket.off('pong', onLivenessSignal)
-      socket.off('ping', onLivenessSignal)
+      unlisten()
       ws = null
       outbound.releaseOrRetainSocketMemory(socket)
       if (socket.readyState !== WebSocket.CLOSED) {
@@ -178,7 +175,8 @@ export function dialRemoteRuntimeSubscription<TResult>({
         reject(error)
         return
       }
-      callbacks.onError(error)
+      // A consumer that throws must not keep the socket open.
+      guardSocketEvent(() => callbacks.onError(error))
       closeSocketAfterCleanup()
       callbacks.onClose?.()
     }
@@ -256,12 +254,18 @@ export function dialRemoteRuntimeSubscription<TResult>({
       liveness?.noteActivity()
     }
 
-    ws.once('open', onOpen)
-    ws.once('error', onError)
-    ws.on('close', onClose)
-    ws.on('message', onMessage)
-    ws.on('pong', onLivenessSignal)
-    ws.on('ping', onLivenessSignal)
+    unlisten = listenToSocket(
+      ws,
+      {
+        open: onOpen,
+        error: onError,
+        close: onClose,
+        message: onMessage,
+        pong: onLivenessSignal,
+        ping: onLivenessSignal
+      },
+      (error) => fail(new RemoteRuntimeClientError('remote_runtime_unavailable', error.message))
+    )
 
     const monitoredWs = ws
     liveness = startRemoteRuntimeSocketLiveness({

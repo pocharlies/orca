@@ -22,6 +22,7 @@ import {
   takeRemoteRuntimePreparedRequest
 } from './remote-runtime-prepared-request-admission'
 import { readSealedFrame } from '../remote-runtime-sealed-frame'
+import { listenToSocket } from '../remote-runtime-socket-guard'
 import { RemoteRuntimeRequestResponseRouter } from './remote-runtime-request-response-router'
 import {
   prepareRuntimeSocketRequest,
@@ -77,6 +78,7 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
     new Promise<RuntimeRpcResponse<TResult>>((resolve, reject) => {
       let settled = false
       let ws: WebSocket | null = null
+      let unlisten = (): void => {}
       let router: RemoteRuntimeRequestResponseRouter<TResult>
       // Only the requested frame can put its keyed mutation in flight, not the status preflight.
       let keyedRequestUnsent = Boolean(envelope?.orchestrationRequestId)
@@ -87,10 +89,7 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
         if (!socket) {
           return
         }
-        socket.off('open', onOpen)
-        socket.off('error', onError)
-        socket.off('close', onClose)
-        socket.off('message', onMessage)
+        unlisten()
         if (socket.readyState !== WebSocket.CLOSED) {
           socket.on('error', ignoreSettledRemoteRuntimeSocketError)
         }
@@ -244,10 +243,10 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
             new RemoteRuntimeClientError('invalid_argument', `Invalid remote endpoint: ${message}`)
           )
         }
-        ws!.once('open', onOpen)
-        ws!.once('error', onError)
-        ws!.on('close', onClose)
-        ws!.on('message', onMessage)
+        const listeners = { open: onOpen, error: onError, close: onClose, message: onMessage }
+        unlisten = listenToSocket(ws!, listeners, (error) =>
+          finishError(new RemoteRuntimeClientError('remote_runtime_unavailable', error.message))
+        )
       }
       if (prepareGuard) {
         const prepareDial = (): Promise<void> =>
