@@ -1,8 +1,9 @@
 // An item's description or comment, drawn by chat's own Markdown so it reads and links as chat does.
-import { memo } from 'react'
+import { memo, useContext, useMemo } from 'react'
 import { cn } from '@/lib/class-names'
 import { NativeChatMarkdown } from '../../native-chat/markdown/NativeChatMarkdown'
 import { NativeChatDeferredCodeBlock } from '../../native-chat/markdown/code/NativeChatCodeBlock'
+import { NativeChatLinkPeekContext } from '../../native-chat/links/previews/native-chat-link-peek-context'
 
 // Chat spacing, tightened for item cards: no outer block margins, smaller gaps around code and headings.
 const ITEM_DENSITY =
@@ -16,15 +17,20 @@ export const BotItemMarkdown = memo(function BotItemMarkdown({
   text: string
   className?: string
 }): React.JSX.Element {
+  const peek = useContext(NativeChatLinkPeekContext)
+  // Why: a web preview requests the written URL on hover; here only a click may.
+  const quietPeek = useMemo(() => ({ ...peek, webPreviews: null }), [peek])
   return (
-    <NativeChatMarkdown
-      content={text}
-      variant="document"
-      renderCodeBlock={NativeChatDeferredCodeBlock}
-      linkifyFilePaths
-      // Why: an image URL can carry data out, and items hold text from untrusted senders.
-      renderImages={false}
-      className={cn(ITEM_DENSITY, className)}
-    />
+    <NativeChatLinkPeekContext.Provider value={quietPeek}>
+      <NativeChatMarkdown
+        content={text}
+        variant="document"
+        renderCodeBlock={NativeChatDeferredCodeBlock}
+        linkifyFilePaths
+        // Why: an image URL can carry data out, and items hold text from untrusted senders.
+        renderImages={false}
+        className={cn(ITEM_DENSITY, className)}
+      />
+    </NativeChatLinkPeekContext.Provider>
   )
 })

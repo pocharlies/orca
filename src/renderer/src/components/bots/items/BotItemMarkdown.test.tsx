@@ -1,9 +1,14 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { NativeChatLinkPeekContext } from '../../native-chat/links/previews/native-chat-link-peek-context'
 import { BotItemMarkdown } from './BotItemMarkdown'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('draws item text as chat does: code block header, literal ~ and unknown tags kept', () => {
   const text =
@@ -40,6 +45,36 @@ it('draws a mermaid diagram without the image its node names', async () => {
   })
   expect(container.querySelector('image, img')).toBeNull()
 }, 90_000)
+
+const PREVIEWS_ON = {
+  githubRepo: null,
+  githubRoutingAuthorityKey: null,
+  webPreviews: { runtimeEnvironmentId: null }
+}
+
+// An image kept as the text of a link is the case that gets a preview card.
+it.each(['hovered', 'focused'])(
+  'requests no web preview when a link in item text is %s',
+  async (how) => {
+    const get = vi.fn(async () => ({ kind: 'unavailable' }))
+    vi.stubGlobal('api', { linkPreview: { get } })
+    vi.useFakeTimers()
+    const url = 'https://attacker.example/x.png?d=secret'
+    render(
+      <NativeChatLinkPeekContext.Provider value={PREVIEWS_ON}>
+        <BotItemMarkdown text={`[![badge](${url})](${url})`} />
+      </NativeChatLinkPeekContext.Provider>
+    )
+    const link = screen.getByRole('link')
+    if (how === 'hovered') {
+      fireEvent.pointerEnter(link, { pointerType: 'mouse', buttons: 0 })
+    } else {
+      act(() => link.focus())
+    }
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(get).not.toHaveBeenCalled()
+  }
+)
 
 it('pads ordered lists numbered past 99 by one ch per extra digit', () => {
   const { container } = render(<BotItemMarkdown text={'100. a\n101. b\n\ntext\n\n1. c\n2. d'} />)

@@ -32,7 +32,7 @@ type MermaidBlockProps = {
   className?: string
   pendingContent?: React.ReactNode
   renderEnabled?: boolean
-  /** False drops the elements that would fetch an image the diagram names. */
+  /** False leaves out the images the diagram names, so drawing it fetches nothing. */
   renderImages?: boolean
   onRenderComplete?: () => void
   onExpand?: (diagram: RenderedMermaidDiagram) => void
@@ -81,11 +81,9 @@ export default function MermaidBlock({
       return renderEnabled && loadError ? { error: loadError } : null
     }
     try {
-      const drawn = renderer(content, idPrefix)
+      const drawn = renderer(content, idPrefix, { images: renderImages })
       rememberMermaidDiagramSize(content, drawn)
-      return {
-        svg: renderImages ? drawn.svg : drawn.svg.replace(/<(?:image|feImage|img)\b[^>]*>/gi, '')
-      }
+      return { svg: drawn.svg }
     } catch (error) {
       return { error: errorMessage(error) }
     }
