@@ -41,6 +41,11 @@ describe('pod terminal grant', () => {
     ).toEqual({ caller: 'mobile', deviceId: 'd1' })
   })
 
+  // A new workspace seeds its shell inside the create: without a grant it would open on the server.
+  it('covers the shell a new workspace is created with', () => {
+    expect(grantForLaterFrame('worktree.create', { caller: { kind: 'desktop' } })).not.toBeNull()
+  })
+
   it('goes to nobody else, nor to calls that are not about a terminal', () => {
     const others: Who[] = [
       {},

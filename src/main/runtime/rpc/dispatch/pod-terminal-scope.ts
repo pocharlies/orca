@@ -6,8 +6,8 @@ import {
 import { isPersonsNewChat } from '../methods/pod-sessions/pod-chat-callers'
 import type { RpcContext } from '../core'
 
-/** What a person does to open, type in, resize or close a terminal. */
-const TERMINAL_CALL = /^(?:terminal|session\.tabs|layout)\./
+/** What a person does to open, type in, resize or close a terminal; a new workspace opens one. */
+const TERMINAL_CALL = /^(?:(?:terminal|session\.tabs|layout)\.|worktree\.create$)/
 
 /** Who the transport says is calling, when that may drive a pod terminal. */
 export function podTerminalCaller(context: RpcContext): PodTerminalGrant | null {
