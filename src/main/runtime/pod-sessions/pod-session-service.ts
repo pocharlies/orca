@@ -46,9 +46,10 @@ const CALL_TIMEOUT_MS = 30_000
 const REPO_ADD_ATTEMPTS = 6
 
 export class PodSessionService {
-  /** One open at a time per ticket and role, so two callers never make two pods or two chats. */
+  /** One at a time per pod, which is one per workspace: two callers never make two of anything. */
   private readonly queues = new Map<string, Promise<unknown>>()
   private readonly preparing = new Set<string>()
+  private readonly launches = new Map<string, string>()
   /** The last queued work of each pod that may suspend it. */
   private readonly releases = new Map<string, Promise<unknown>>()
 
@@ -148,7 +149,9 @@ export class PodSessionService {
       const known = before?.agentSessionId
       const held = heldChat(before)
       const pod = await this.ensurePod(id, input)
-      const session = input.noChat ? null : await ensurePodChat(this.deps, pod, input, known)
+      const session = input.noChat
+        ? null
+        : await ensurePodChat(this.deps, pod, input, known, this.launches)
       const chat = session?.id ?? held
       if (chat) {
         updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { agentSessionId: chat })

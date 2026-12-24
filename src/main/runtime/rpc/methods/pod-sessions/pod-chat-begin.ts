@@ -1,10 +1,7 @@
+import { createHash } from 'node:crypto'
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
 import { POD_SESSION_INSTANCE_ID } from '../../../../../shared/remote-runtime/pod-sessions'
-import {
-  listPodChatStarts,
-  savePodChatStart,
-  type PodChatStart
-} from '../../../pod-sessions/pod-chat-starts'
+import { savePodChatStart, type PodChatStart } from '../../../pod-sessions/pod-chat-starts'
 import { resolvePodRecipe } from '../../../pod-sessions/pod-session-recipe'
 import { currentPodRoutes } from '../../../pod-sessions/pod-session-routes'
 import type { RpcContext } from '../../core'
@@ -12,19 +9,19 @@ import { podSessions } from './pod-sessions'
 
 export type PodChatWorkspace = { worktreeId: string; repoId: string }
 
-/** A workspace has one pod, which its chats share: the one it has, or the one being made. */
-function podOfWorkspace(worktreeId: string): string | undefined {
-  const routes = currentPodRoutes().filter((route) => route.anchorWorktreeId === worktreeId)
-  const held =
-    routes.find((route) => !route.shared) ??
-    routes.findLast((route) => !route.down) ??
-    routes.at(-1)
-  return (
-    held?.instanceId ??
-    listPodChatStarts(getAppEnvironment().getPath('userData')).find(
-      (start) => start.worktreeId === worktreeId && !start.cancelled
-    )?.instanceId
-  )
+/** A workspace has one pod, which its chats share. Until it exists its name comes from the
+ *  workspace alone, so two chats at once ask for the same one. */
+function podOfWorkspace(worktreeId: string): { instanceId: string; role: string; made: boolean } {
+  const held = currentPodRoutes().find((route) => route.anchorWorktreeId === worktreeId)
+  const role = held
+    ? POD_SESSION_INSTANCE_ID.exec(held.instanceId)![2]
+    : process.env.ORCA_POD_CHAT_ROLE || 'cto'
+  const key = createHash('sha256').update(worktreeId).digest('hex').slice(0, 12)
+  return {
+    instanceId: held?.instanceId ?? `WS-${Number.parseInt(key, 16)}-${role}`,
+    role,
+    made: held !== undefined
+  }
 }
 
 /** The workspace a selector names, when a new chat there runs in a pod. */
@@ -55,20 +52,15 @@ export async function beginPodChat(
   workspace: PodChatWorkspace,
   chat: Pick<PodChatStart, 'sessionId' | 'fingerprint' | 'options' | 'optionsMode' | 'firstMessage'>
 ): Promise<PodChatStart> {
-  // Chosen and saved with no await between: two chats at once must not make two pods.
-  const held = podOfWorkspace(workspace.worktreeId)
-  const joined = held ? POD_SESSION_INSTANCE_ID.exec(held) : null
   // Only a pod that exists has its checkout: a chat joining one still being made asks for it too.
-  const made = currentPodRoutes().some((route) => route.instanceId === joined?.[0])
-  const role = joined?.[2] ?? (process.env.ORCA_POD_CHAT_ROLE || 'cto')
-  const createdAt = Date.now()
+  const { instanceId, role, made } = podOfWorkspace(workspace.worktreeId)
   const start: PodChatStart = {
     ...chat,
     ...workspace,
-    instanceId: joined?.[0] ?? `CHAT-${createdAt}-${role}`,
+    instanceId,
     ...(made ? { existingPod: true } : {}),
     role,
-    createdAt,
+    createdAt: Date.now(),
     queued: []
   }
   savePodChatStart(getAppEnvironment().getPath('userData'), chat.sessionId, start)

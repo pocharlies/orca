@@ -15,7 +15,7 @@ const pod: PodRoute = {
   projectRoot: '/home/orca/repo',
   sessionIds: new Set(['chat-1']),
   down: false,
-  shared: false,
+  podOnly: false,
   providerSessionIds: new Set()
 }
 

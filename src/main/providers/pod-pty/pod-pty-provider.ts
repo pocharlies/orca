@@ -136,12 +136,12 @@ export function podSpawnSessionId(
     return null
   }
   // A shared workspace is the user's own: what no person asked for keeps running here.
-  if (!podTerminalGrant() && routes.every((route) => route.shared)) {
+  if (!podTerminalGrant() && routes.every((route) => !route.podOnly)) {
     return null
   }
   if (sessionId !== undefined && !isNewSession) {
     // On a pod's own workspace nothing runs here, not even an old pane.
-    if (routes.some((route) => !route.shared)) {
+    if (routes.some((route) => route.podOnly)) {
       throw new Error('This workspace stands for a ticket pod. Open a new terminal.')
     }
     return null

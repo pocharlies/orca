@@ -42,7 +42,7 @@ describe('terminals on a ticket pod workspace', () => {
       cleanupStatus: 'not_started',
       createdAt: 1,
       updatedAt: 1,
-      podWorkspace: { anchorWorktreeId: ANCHOR, podWorktreeId: 'pod::/repo' }
+      podWorkspace: { anchorWorktreeId: ANCHOR, podWorktreeId: 'pod::/repo', podOnly: true }
     } as never)
     forgetPodRoutes()
   })

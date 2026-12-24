@@ -497,7 +497,7 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(podChatStart(root, 'client-chat')).toBeUndefined()
     expect(listEphemeralVmRuntimes(root)[0]).toMatchObject({
       podChatIds: ['client-chat'],
-      podWorkspace: { anchorWorktreeId: 'repo::/mine', shared: true }
+      podWorkspace: { anchorWorktreeId: 'repo::/mine' }
     })
     expect(log()).toBe('created\n')
   })

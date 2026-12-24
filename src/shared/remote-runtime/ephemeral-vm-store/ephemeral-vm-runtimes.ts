@@ -58,8 +58,8 @@ const EphemeralVmPodWorkspaceSchema = lazyZodSchema(() =>
     branch: z.string().min(1).optional(),
     /** The Jira account the pod was born with: the only one it ever mounts. */
     jiraAccount: z.string().min(1).optional(),
-    /** The local workspace is the user's own, so its files and terminals stay usable. */
-    shared: z.boolean().optional()
+    /** The local workspace was made to stand for the pod and holds none of its work. */
+    podOnly: z.boolean().optional()
   })
 )
 

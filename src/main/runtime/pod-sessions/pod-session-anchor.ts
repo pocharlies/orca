@@ -29,8 +29,6 @@ export async function placePod(
     throw new PodSessionError('pod_unreachable', 'The pod of this ticket is on another branch.')
   }
   const branch = prior ? prior.branch : input.branch
-  const anchorWorktreeId =
-    input.anchorWorktreeId ?? (await deps.anchors.ensure(repo.id, id, prior?.anchorWorktreeId))
   const podWorktreeId =
     prior?.podWorktreeId ??
     PodWorktreeAnswer.parse(
@@ -41,13 +39,16 @@ export async function placePod(
         CALL_TIMEOUT_MS
       )
     ).worktree.id
+  // Saved as soon as it exists: a chat opened there must find this pod, not make another.
+  const anchorWorktreeId =
+    input.anchorWorktreeId ?? (await deps.anchors.ensure(repo.id, id, prior?.anchorWorktreeId))
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, {
     podWorkspace: {
       anchorWorktreeId,
       podWorktreeId,
       ...(branch ? { branch } : {}),
       jiraAccount: prior?.jiraAccount ?? input.jiraAccount,
-      ...(input.anchorWorktreeId || prior?.shared ? { shared: true } : {})
+      ...((prior ? prior.podOnly : !input.anchorWorktreeId) ? { podOnly: true } : {})
     }
   })
   await keepPodChats(deps, id, chat ? [chat] : [])

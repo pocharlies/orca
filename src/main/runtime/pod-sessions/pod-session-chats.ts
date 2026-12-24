@@ -81,30 +81,38 @@ export async function ensurePodChat(
   deps: PodSessionDeps,
   pod: Pod,
   input: PodSessionOpenInput,
-  known: string | undefined
+  known: string | undefined,
+  /** The operation of a launch still unanswered, by pod. */
+  launches: Map<string, string>
 ): Promise<{ id: string; reused: boolean }> {
   if (known && (await hasChat(deps, pod.environment, known))) {
     return { id: known, reused: true }
   }
-  const [existing] = await openChats(deps, pod.environment).catch((error: unknown) => {
-    throw unreachable(pod.environment, error)
-  })
-  if (existing) {
-    return { id: existing.orcaSessionId, reused: true }
-  }
-  const answer = await deps.call(
-    pod.environment,
-    'agent.launch',
-    {
-      agent: 'claude',
-      operationId: `${Date.now()}-${randomBytes(16).toString('hex')}`,
-      target: { kind: 'existing', worktree: `path:${pod.projectRoot}` },
-      surface: 'chat',
-      sessionOptions: { model: input.model },
-      ...(input.prompt ? { prompt: { text: input.prompt, delivery: 'submit' } } : {})
-    },
-    LAUNCH_TIMEOUT_MS
-  )
+  const operationId =
+    launches.get(pod.environment) ?? `${Date.now()}-${randomBytes(16).toString('hex')}`
+  launches.set(pod.environment, operationId)
+  const answer = await deps
+    .call(
+      pod.environment,
+      'agent.launch',
+      {
+        agent: 'claude',
+        operationId,
+        target: { kind: 'existing', worktree: `path:${pod.projectRoot}` },
+        surface: 'chat',
+        sessionOptions: { model: input.model },
+        ...(input.prompt ? { prompt: { text: input.prompt, delivery: 'submit' } } : {})
+      },
+      LAUNCH_TIMEOUT_MS
+    )
+    .catch((error: unknown) => {
+      // A pod that refused would replay its refusal; only an unanswered launch is asked again.
+      if (error instanceof PodSessionError && error.remoteCode) {
+        launches.delete(pod.environment)
+      }
+      throw error
+    })
+  launches.delete(pod.environment)
   const launched = PodLaunchAnswer.parse(answer)
   const sessionId = launched.outcome?.kind === 'structured' && launched.outcome.sessionId
   if (!sessionId) {

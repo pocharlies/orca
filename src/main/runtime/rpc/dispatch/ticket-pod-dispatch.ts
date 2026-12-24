@@ -140,7 +140,7 @@ async function refuseOnPodWorkspace(context: RpcContext, selector: string): Prom
         (worktree) => worktree.id,
         () => null
       )
-  if (currentPodRoutes().some((route) => !route.shared && route.anchorWorktreeId === id)) {
+  if (currentPodRoutes().some((route) => route.podOnly && route.anchorWorktreeId === id)) {
     throw new PodSessionError(
       'pod_unreachable',
       "This workspace stands for a ticket pod: its files and git are in the pod, not here, and can't be used from this app yet."
