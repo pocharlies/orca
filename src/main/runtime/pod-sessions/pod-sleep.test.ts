@@ -65,4 +65,30 @@ describe('idle sleep', () => {
 
     expect(slept).toEqual(['pod'])
   })
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('no answer'))],
+    ['finds it busy', async () => false],
+    ['reads a broken record as asleep', async () => true],
+    ['never ends', () => new Promise<boolean>(() => {})]
+  ])('tries a pod that stays up once per wait when the attempt %s', async (_case, outcome) => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    setting('ORCA_PODS_SLEEP_AFTER_SECONDS=100')
+    const tried: string[] = []
+    const sleeper = new PodSleeper(root, (id) => {
+      tried.push(id)
+      return id === 'broken' ? outcome() : Promise.resolve(true)
+    })
+    sleeper.sync(['broken', 'healthy'])
+    // Every change to the pods arms them again, also while one is being tried.
+    await vi.advanceTimersByTimeAsync(100_000)
+    sleeper.sync(['broken'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    sleeper.sync(['broken'])
+    await vi.advanceTimersByTimeAsync(39_000)
+    sleeper.stop()
+
+    expect(tried).toEqual(['broken', 'healthy'])
+  })
 })

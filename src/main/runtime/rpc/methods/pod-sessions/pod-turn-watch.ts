@@ -1,3 +1,5 @@
+import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
+import { listEnvironments } from '../../../../../shared/remote-runtime/host-store/runtime-environment-store-operations'
 import { nudgeActivator } from '../../../pod-sessions/pod-pending-messages'
 import {
   currentPodRoutes,
@@ -16,6 +18,7 @@ export function watchPodTurns(sleeper: PodSleeper): void {
   }
   const streams = new Map<string, () => void>()
   const seen = new Map<unknown, unknown>()
+  const unpaired = new Set<string>()
   const note = (environment: string, session: unknown): void => {
     const id = field(session, 'sessionId')
     const status = field(session, 'status')
@@ -36,7 +39,20 @@ export function watchPodTurns(sleeper: PodSleeper): void {
     sleeper.touch(pod.instanceId)
   }
   const follow = (): void => {
-    const up = currentPodRoutes().filter((pod) => !pod.down)
+    const paired = new Set(
+      listEnvironments(getAppEnvironment().getPath('userData')).map((entry) => entry.name)
+    )
+    // A pod without its pairing was destroyed outside this Orca: not watched, not put to sleep.
+    const up = currentPodRoutes().filter((pod) => {
+      if (pod.down || paired.has(pod.environment)) {
+        return !pod.down
+      }
+      if (!unpaired.has(pod.environment)) {
+        unpaired.add(pod.environment)
+        console.warn(`[pod-sessions] ${pod.environment} has no pairing: left alone`)
+      }
+      return false
+    })
     sleeper.sync(up.map((pod) => pod.instanceId))
     const live = new Set(up.map((pod) => pod.environment))
     for (const [environment, close] of streams) {
