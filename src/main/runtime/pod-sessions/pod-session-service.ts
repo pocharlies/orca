@@ -25,7 +25,7 @@ import { ensurePod, resumeIfDown } from './pod-session-provision'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import { heldChat, isDown, podRecord } from './pod-session-records'
 import { podRows } from './pod-session-rows'
-import { releasePod } from './pod-session-release'
+import { answers, releasePod } from './pod-session-release'
 import type { PodSleepOutcome } from './pod-sleeper'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
@@ -206,6 +206,22 @@ export class PodSessionService {
   /** Whether what waits for this pod's chat must wait for the activator. */
   holds(id: string, person: boolean): boolean {
     return !person && this.asleep(id) && podSleepAfterMs() > 0
+  }
+
+  /** A message the pod did not answer. A silent pod is taken as down, so the message waits like a
+   *  sleeping pod's; its resume reuses a pod that turns out to be alive. */
+  async lost(id: string): Promise<boolean> {
+    if (this.asleep(id)) {
+      return true
+    }
+    const status = this.record(id)?.status
+    const up = status === 'running' || status === 'suspend_failed'
+    if (!up || (await answers(this.deps, podNameFor(id)))) {
+      return false
+    }
+    updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { status: 'suspended' })
+    forgetPodRoutes()
+    return true
   }
 
   /** The one door to a sleeping pod: `false` when the caller waits for the activator. */

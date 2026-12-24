@@ -17,25 +17,9 @@ import { podRoutes } from './pod-session-routes'
 import { PodSessionService } from './pod-session-service'
 import { flushWaiting } from './pod-waiting-flush'
 import type { PodSessionDeps } from './pod-session-deps'
-
-const pairingCode = `orca://pair?code=${Buffer.from(
-  JSON.stringify({
-    v: 2,
-    endpoint: 'ws://pod.invalid:6767',
-    deviceToken: 'token',
-    publicKeyB64: Buffer.alloc(32, 7).toString('base64')
-  })
-).toString('base64url')}`
+import { input, pairingCode, waiting } from './pod-session-service-test-values'
 
 const sent = z.object({ id: z.string().default(''), prompt: z.unknown().optional() })
-
-const input = {
-  ticket: 'INFRA-1',
-  role: 'devops',
-  jiraAccount: 'maker',
-  repo: 'name:app',
-  model: 'claude-sonnet-5-6'
-}
 
 describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
   let root: string
@@ -67,16 +51,6 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
       join(root, 'resume.sh'),
       succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
     )
-
-  const waiting = (id: string, since = 1) => ({
-    instanceId: 'INFRA-1-devops',
-    sessionId: 'chat-1',
-    id,
-    method: 'agent.send' as const,
-    params: { id: 'chat-1', text: id },
-    since,
-    person: false
-  })
 
   function service(
     create: string,
@@ -358,6 +332,30 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
 
     expect(log()).toBe('created\nresumed\n')
     expect(sent).toEqual(['agent.send'])
+    expect(listPending(root)).toEqual([])
+  })
+
+  // The pod died under its record (out of memory, eviction): a message must bring it back.
+  it('takes a pod as down only when it no longer answers at all', async () => {
+    resumable()
+    let silent = false
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (silent && method === 'status.get') {
+        throw new Error('no answer')
+      }
+      return method === 'agent.send' ? { status: 'accepted' } : empty[method]
+    })
+    await pods.open({ ...input, noChat: true })
+
+    expect(await pods.lost('INFRA-1-devops')).toBe(false)
+    expect(pods.asleep('INFRA-1-devops')).toBe(false)
+
+    silent = true
+    expect(await pods.lost('INFRA-1-devops')).toBe(true)
+    queuePending(root, waiting('request-1'))
+    await pods.wake('INFRA-1-devops', true)
+
+    expect(log()).toBe('created\nresumed\n')
     expect(listPending(root)).toEqual([])
   })
 

@@ -20,6 +20,7 @@ import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
 import { isPersonsNewChat } from './pod-chat-callers'
 import { queueForSleepingPod } from './pod-chat-queue'
+import { keptForLostPod } from './pod-chat-lost'
 import { fingerprintForPod } from './pod-chat-create-fingerprint'
 import { podSessions } from './pod-sessions'
 import { subscribeToPod } from './pod-subscription'
@@ -102,18 +103,31 @@ export async function answerFromPod(
   const { method, orchestrationRequestId, orchestrationContractVersion } = request
   const pod = await reach(route, method, context)
   const translated = toPod(pod, params)
-  const response = await createOrchestrationEnvironmentTransport().call(
-    pod.environment,
-    method,
-    method === 'agentSession.create' ? fingerprintForPod(request.params, translated) : translated,
-    method === 'agent.wait' ? WAIT_TIMEOUT_MS : CALL_TIMEOUT_MS,
-    // The pod keeps the receipt of a keyed write, so a retry is not sent twice.
-    { orchestrationRequestId, orchestrationContractVersion }
-  )
-  if (!response.ok) {
-    const refused = new PodSessionError('pod_unreachable', response.error.message)
-    refused.remoteCode = response.error.code
-    throw refused
+  const send = async () => {
+    const answer = await createOrchestrationEnvironmentTransport().call(
+      pod.environment,
+      method,
+      method === 'agentSession.create' ? fingerprintForPod(request.params, translated) : translated,
+      method === 'agent.wait' ? WAIT_TIMEOUT_MS : CALL_TIMEOUT_MS,
+      // The pod keeps the receipt of a keyed write, so a retry is not sent twice.
+      { orchestrationRequestId, orchestrationContractVersion }
+    )
+    if (!answer.ok) {
+      const refused = new PodSessionError('pod_unreachable', answer.error.message)
+      refused.remoteCode = answer.error.code
+      throw refused
+    }
+    return answer
+  }
+  let response: Awaited<ReturnType<typeof send>>
+  try {
+    response = await send()
+  } catch (error) {
+    const kept = await keptForLostPod(route, request, params, context)
+    if (kept !== undefined) {
+      return kept
+    }
+    throw error
   }
   if (USES.has(method)) {
     podSessions(context.runtime).used(pod.instanceId)

@@ -1155,7 +1155,7 @@
 3 src/main/runtime/pod-sessions/pod-session-release.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 1 src/main/runtime/pod-sessions/pod-session-routes.ts # INFRA-1884: the ephemeral VM store is synchronous by design; the routes are cached and read again only after a pod changes
 7 src/main/runtime/pod-sessions/pod-session-rows.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on podSession.list, never at boot
-28 src/main/runtime/pod-sessions/pod-session-service.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+29 src/main/runtime/pod-sessions/pod-session-service.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 2 src/main/runtime/pod-sessions/pod-sleep-setting.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 3 src/main/runtime/pod-sessions/pod-sleeper.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 3 src/main/runtime/pod-sessions/pod-waiting-flush.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
