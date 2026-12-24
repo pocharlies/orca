@@ -4,7 +4,8 @@ import {
   field,
   isChatMethod,
   routePodCall,
-  startSelector
+  startSelector,
+  type PodRoute
 } from '../../pod-sessions/pod-session-routes'
 import { auditPodTerminal } from '../../../providers/pod-pty/pod-terminal-authority'
 import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
@@ -166,14 +167,41 @@ async function refuseOnPodWorkspace(
         (worktree) => worktree.id,
         () => null
       )
-  const pod = currentPodRoutes().find((route) => route.podOnly && route.anchorWorktreeId === id)
-  if (pod) {
-    if (SHELL_STARTS.has(method)) {
-      auditPodTerminal('refused', { pod: pod.instanceId, reason: `${method} without a person` })
-    }
-    throw new PodSessionError(
-      'pod_unreachable',
-      "This workspace stands for a ticket pod: its files and git are in the pod, not here, and can't be used from this app yet."
-    )
+  const pod = currentPodRoutes().find((route) => route.anchorWorktreeId === id)
+  const folder = FOLDER_METHODS.test(method)
+  // A shared workspace starts things here as always; its folder is refused only while nothing
+  // local works in it, since its files would pass for the pod's.
+  if (!pod || (!pod.podOnly && (!folder || (await hasLocalSession(context, pod))))) {
+    return
   }
+  if (SHELL_STARTS.has(method)) {
+    auditPodTerminal('refused', { pod: pod.instanceId, reason: `${method} without a person` })
+  }
+  throw new PodSessionError(
+    'pod_unreachable',
+    folder
+      ? 'Los archivos de este espacio están en su pod y aún no se ven aquí'
+      : 'This workspace stands for a ticket pod: nothing starts in it on this server.'
+  )
+}
+
+async function hasLocalSession(context: RpcContext, pod: PodRoute): Promise<boolean> {
+  const { terminals } = await context.runtime.listTerminals(`id:${pod.anchorWorktreeId}`)
+  if (terminals.some(({ ptyId }) => ptyId && !isPodPtyId(ptyId))) {
+    return true
+  }
+  const { worktrees } = await context.runtime.getWorktreePs(
+    10_000,
+    true,
+    false,
+    pod.anchorWorktreeId,
+    { includeSidebarHidden: true }
+  )
+  return worktrees.some(
+    (worktree) =>
+      worktree.worktreeId === pod.anchorWorktreeId &&
+      worktree.agents.some(
+        ({ orcaSessionId }) => orcaSessionId && !pod.sessionIds.has(orcaSessionId)
+      )
+  )
 }
