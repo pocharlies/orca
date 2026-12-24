@@ -6,7 +6,7 @@ import {
 } from '../../../shared/terminal/pty/lifecycle/pty-write-settlement'
 import type { PtyDataEvent } from '../pty/events'
 import type { PtyProcessInfo } from '../pty/process-info'
-import type { PodTerminalMappings } from './pod-terminal-mappings'
+import { paneIncarnation, type PodTerminalMappings } from './pod-terminal-mappings'
 
 type ExitEvent = { id: string; code: number; hostLost?: true }
 
@@ -47,7 +47,9 @@ export abstract class PodPtySurface {
         id: mapping.ptyId,
         cwd: '',
         title: '',
-        worktreeId: mapping.anchorWorktreeId
+        worktreeId: mapping.anchorWorktreeId,
+        // Without it a restarted server cannot tie the shell back to its pane.
+        incarnationId: paneIncarnation(mapping)
       }))
   }
 

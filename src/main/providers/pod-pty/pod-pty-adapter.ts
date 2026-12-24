@@ -6,6 +6,7 @@ import { PodPtySurface } from './pod-pty-surface'
 import { closePodShellsOf, openPodShell, podCwd, type PodShellPlace } from './pod-terminal-shell'
 import { auditPodTerminal, podTerminalGrant } from './pod-terminal-authority'
 import {
+  paneIncarnation,
   isPodPtyId,
   type PodTerminalMapping,
   type PodTerminalMappings
@@ -74,7 +75,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     if (held) {
       return held.slept
         ? this.asleep(ptyId)
-        : { id: ptyId, isReattach: true, incarnationId: held.incarnationId }
+        : { id: ptyId, isReattach: true, incarnationId: paneIncarnation(held) }
     }
     this.authorize({ ptyId })
     if (
@@ -122,7 +123,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
       { ptyId, instanceId: target.instanceId, anchorWorktreeId: anchor, cwd },
       target
     )
-    return { id: ptyId, incarnationId: mapping.incarnationId }
+    return { id: ptyId, incarnationId: paneIncarnation(mapping) }
   }
 
   private async createShell(
@@ -192,7 +193,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     }
     auditPodTerminal('attach', { pod: target.instanceId, ptyId })
     this.streams.follow(mapping, target.environment)
-    return { id: ptyId, isReattach: true, incarnationId: mapping.incarnationId }
+    return { id: ptyId, isReattach: true, incarnationId: paneIncarnation(mapping) }
   }
 
   resize(ptyId: string, cols: number, rows: number): void {

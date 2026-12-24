@@ -20,6 +20,7 @@ function harness(
   folder = mkdtempSync(join(tmpdir(), 'pt-'))
 ) {
   const calls: { method: string; params: unknown }[] = []
+  let shells = 0
   const woken: string[] = []
   const used: string[] = []
   const adapter = new PodPtyAdapter({
@@ -27,7 +28,10 @@ function harness(
     transport: {
       call: async (_environment, method, params) => {
         calls.push({ method, params })
-        return { terminal: { handle: 'term-1', incarnationId: 'inc-1', connected: true } }
+        shells += method === 'terminal.create' ? 1 : 0
+        return {
+          terminal: { handle: 'term-1', incarnationId: `inc-${shells || 1}`, connected: true }
+        }
       },
       subscribe: () => () => {}
     },
@@ -196,6 +200,10 @@ describe('pod terminal', () => {
     expect(calls[opened].params).toMatchObject({ cwd: '/home/orca/repo/src' })
     expect(woken).toHaveLength(2)
     expect(used.length).toBeGreaterThan(1)
+    // The pane's saved layout names the first shell: a restarted server ties the new one to it by that.
+    expect(await adapter.listProcesses()).toEqual([
+      expect.objectContaining({ id, incarnationId: 'inc-1' })
+    ])
   })
 
   it('never overwrites a map it cannot read', async () => {

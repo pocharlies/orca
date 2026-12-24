@@ -18,6 +18,8 @@ const MappingSchema = lazyZodSchema(() =>
     /** Absent until the pod answered the create. */
     handle: z.string().min(1).optional(),
     incarnationId: z.string().min(1).optional(),
+    /** The first shell's: what the pane's saved layout keeps, whatever shell runs in it now. */
+    paneIncarnationId: z.string().min(1).optional(),
     /** The folder it opened in, for the shell that replaces one lost to sleep. */
     cwd: z.string().min(1).optional(),
     /** Its pod sleeps: the next keystroke opens a new shell. */
@@ -28,6 +30,9 @@ const MappingSchema = lazyZodSchema(() =>
 export type PodTerminalMapping = z.infer<typeof MappingSchema>
 
 /** A pod shell's local id says so itself, so a lost map never turns it into a shell here. */
+export const paneIncarnation = (mapping: PodTerminalMapping): string | undefined =>
+  mapping.paneIncarnationId ?? mapping.incarnationId
+
 export function mintPodPtyId(worktreeId: string): string {
   return `${worktreeId}${PTY_SESSION_ID_SEPARATOR}pod-${randomBytes(4).toString('hex')}`
 }

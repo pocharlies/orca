@@ -5,7 +5,11 @@ import { relativePathInsideRoot } from '../../../shared/file-access/cross-platfo
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { splitWorktreeIdForFilesystem } from '../../../shared/worktree/id'
 import { auditPodTerminal } from './pod-terminal-authority'
-import type { PodTerminalMapping, PodTerminalMappings } from './pod-terminal-mappings'
+import {
+  paneIncarnation,
+  type PodTerminalMapping,
+  type PodTerminalMappings
+} from './pod-terminal-mappings'
 import type { PodTerminalTransport } from './pod-terminal-stream'
 
 const Created = lazyZodSchema(() =>
@@ -46,6 +50,7 @@ export async function openPodShell(
     )
     mapping.handle = terminal.handle
     mapping.incarnationId = terminal.incarnationId ?? undefined
+    mapping.paneIncarnationId = (before && paneIncarnation(before)) ?? mapping.incarnationId
     deps.mappings.save(mapping)
   } catch (error) {
     // A shell that slept stays asleep, for the next keystroke to try again.
