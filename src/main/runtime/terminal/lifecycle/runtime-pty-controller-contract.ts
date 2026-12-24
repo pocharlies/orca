@@ -187,6 +187,7 @@ export type RuntimePtyController = {
       expectedIncarnationId?: PtyIncarnationId
       scanChildProcesses?: boolean
       foregroundOnly?: boolean
+      runningWorkSinceMs?: number
     }
   ): Promise<PtyProcessInspection>
   supportsForegroundObservation?(ptyId: string): boolean

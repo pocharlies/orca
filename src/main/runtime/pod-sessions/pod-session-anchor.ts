@@ -1,3 +1,4 @@
+import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import {
   listEphemeralVmRuntimes,
   updateEphemeralVmRuntimeStatus
@@ -7,7 +8,8 @@ import { listPodChatStarts } from './pod-chat-starts'
 import { PodWorktreeAnswer } from './pod-session-answers'
 import { podRecord } from './pod-session-records'
 import { forgetPodRoutes } from './pod-session-routes'
-import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
+import type { Pod, PodSessionOpenInput } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 
 const CALL_TIMEOUT_MS = 30_000
 
@@ -21,6 +23,12 @@ export async function placePod(
 ): Promise<string | undefined> {
   const prior = podRecord(deps.userDataPath, id)?.podWorkspace
   const repo = await deps.showRepo(input.repo)
+  // A pod's shells show its branch: another workspace joins it only on that same one.
+  const another = input.anchorWorktreeId && input.anchorWorktreeId !== prior?.anchorWorktreeId
+  if (prior && another && input.branch !== prior.branch) {
+    throw new PodSessionError('pod_unreachable', 'The pod of this ticket is on another branch.')
+  }
+  const branch = prior ? prior.branch : input.branch
   const anchorWorktreeId =
     input.anchorWorktreeId ?? (await deps.anchors.ensure(repo.id, id, prior?.anchorWorktreeId))
   const podWorktreeId =
@@ -37,6 +45,8 @@ export async function placePod(
     podWorkspace: {
       anchorWorktreeId,
       podWorktreeId,
+      ...(branch ? { branch } : {}),
+      jiraAccount: prior?.jiraAccount ?? input.jiraAccount,
       ...(input.anchorWorktreeId || prior?.shared ? { shared: true } : {})
     }
   })

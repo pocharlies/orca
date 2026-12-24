@@ -12,6 +12,7 @@ const pod: PodRoute = {
   environment: 'orca-k8s-pod-infra-1-devops',
   anchorWorktreeId: 'repo::/anchor',
   podWorktreeId: 'pod::/home/orca/repo',
+  projectRoot: '/home/orca/repo',
   sessionIds: new Set(['chat-1']),
   down: false,
   shared: false,

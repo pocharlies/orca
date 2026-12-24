@@ -12,6 +12,7 @@ import { createTrailingMarkerPrefixFinder } from '../../../../shared/terminal/ou
 import { parseFileUriPathParts } from '../../../daemon/emulation/osc7-file-uri'
 import { extractUncShareHost } from '../../../../shared/file-access/unc-host'
 import { splitWorktreeIdForFilesystem } from '../../../../shared/worktree/id'
+import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
 import { isWindowsAbsolutePathLike } from '../../../../shared/file-access/cross-platform-path'
 import type { ProcessedAgentStatusChunk } from '../../../../shared/agent-status/transport/agent-status-osc'
 import { mapExplicitAgentStateToRuntimeTerminalStatus } from '../../workspaces/process-listing/runtime-worktree-status-projection'
@@ -84,6 +85,10 @@ export abstract class OrcaRuntimeWithCreateTerminalSideEffectCommandCodeDetector
     ptyId: string,
     data: string
   ): { cwd: string | null; cwdChanged: boolean } {
+    // A pod announces its own folders: none of them is a folder of this server.
+    if (isPodPtyId(ptyId)) {
+      return { cwd: null, cwdChanged: false }
+    }
     const osc7 = this.extractLastOsc7CwdForPty(ptyId, data)
     const cwd = osc7?.path ?? null
     const cwdChanged =

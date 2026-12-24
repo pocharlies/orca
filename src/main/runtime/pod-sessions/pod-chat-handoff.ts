@@ -16,7 +16,8 @@ import {
 import { podRecord } from './pod-session-records'
 import { releasePod } from './pod-session-release'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
-import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
+import type { Pod, PodSessionOpenInput } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
 /** The pod installs its agent before it answers its first create. */
@@ -72,7 +73,7 @@ export async function handOffPodChat(
       ...revision,
       ticket: instanceId.slice(0, -role.length - 1),
       role,
-      jiraAccount: role,
+      jiraAccount: held?.jiraAccount ?? role,
       repo: `id:${repoId}`,
       noChat: true,
       // Naming a ticket pod's own workspace would turn it into a shared one, open to this server.

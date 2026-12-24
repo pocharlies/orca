@@ -1,3 +1,4 @@
+import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
 import { isRemoteRuntimePtyId } from '../../../../shared/remote-runtime/remote-runtime-pty-id'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type { IPtyProvider } from '../../../providers/pty/provider-contract'
@@ -55,7 +56,8 @@ export async function attachPtyFromRuntimeController(
   } catch {
     return false
   }
-  if (provider !== localProvider || provider instanceof LocalPtyProvider) {
+  // A pod shell reattaches the same way after a restart of this server.
+  if ((provider !== localProvider && !isPodPtyId(ptyId)) || provider instanceof LocalPtyProvider) {
     return false
   }
   // A pane's own hidden claim stays its own; a reveal or exit clears main's.

@@ -3,7 +3,7 @@ import { updateEphemeralVmRuntimeStatus } from '../../../shared/remote-runtime/e
 import { savePodChatHistory } from './pod-chat-history'
 import { podRecord } from './pod-session-records'
 import { forgetPodRoutes } from './pod-session-routes'
-import type { PodSessionDeps } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
 const Conversations = lazyZodSchema(() =>

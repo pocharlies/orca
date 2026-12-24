@@ -4,6 +4,8 @@ import {
 } from '../../../session-tabs/person/person-workspace-target'
 import { defineMethod } from '../../core'
 import { defineLayoutWriteMethod } from '../../layout-write-method'
+import { podTerminalCaller } from '../../dispatch/pod-terminal-scope'
+import { isPodPtyId } from '../../../../providers/pod-pty/pod-terminal-mappings'
 import { remoteFileContentBudget } from '../files/files-remote-content-budget'
 import { remoteRpcResultExceedsContentBudget } from '../../../../../shared/remote-runtime/rpc/remote-rpc-content-budget'
 import { agentHookServer } from '../../../../agent-hooks/server/agent-hook-server'
@@ -31,14 +33,15 @@ export const TERMINAL_QUERY_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: TerminalListParams,
-    handler: async (params, { runtime, callerScope }) => {
+    handler: async (params, context) => {
+      const { runtime, callerScope } = context
       // Main places the swept workspace's live terminals itself, so this listing
       // names their panes and the window's sweep only reads it.
       if (params.placeUnshownLiveTerminals && params.worktree) {
         await runtime.placeUnshownLiveTerminalsOf(params.worktree)
       }
       const includePreview = params.includePreview !== false
-      const result = await runtime.listTerminals(params.worktree, params.limit, {
+      const listed = await runtime.listTerminals(params.worktree, params.limit, {
         handles: params.handles,
         requireFreshPtyLiveness: params.requireFreshPtyLiveness,
         includeVisualLayouts: params.includeVisualLayouts,
@@ -46,6 +49,13 @@ export const TERMINAL_QUERY_METHODS = [
         takes: (filedIn) => callerTakesTabList(runtime.bots.list(), filedIn, callerScope),
         alternateScreenGridPreviews: includePreview
       })
+      // A pod shell's screen is for a person only.
+      const result = podTerminalCaller(context)
+        ? listed
+        : {
+            ...listed,
+            terminals: listed.terminals.filter((row) => !row.ptyId || !isPodPtyId(row.ptyId))
+          }
       if (includePreview && !params.includeAttention) {
         return result
       }
@@ -160,7 +170,8 @@ export const TERMINAL_QUERY_METHODS = [
         ...(params.expectedIncarnationId
           ? { expectedIncarnationId: params.expectedIncarnationId }
           : {}),
-        ...(params.scanChildProcesses === true ? { scanChildProcesses: true } : {})
+        ...(params.scanChildProcesses === true ? { scanChildProcesses: true } : {}),
+        ...(params.runningWorkSinceMs ? { runningWorkSinceMs: params.runningWorkSinceMs } : {})
       }
       return {
         process: await runtime.inspectTerminalProcess(

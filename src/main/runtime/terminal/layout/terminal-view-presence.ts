@@ -1,3 +1,6 @@
+import { auditPodTerminal } from '../../../providers/pod-pty/pod-terminal-authority'
+import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
+import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
 import { setTimeout as delay } from 'node:timers/promises'
 import { OrcaRuntimeWithRecordAgentPromptLifecycleState } from '../output/terminal-output-generation'
 import {
@@ -93,6 +96,9 @@ export abstract class OrcaRuntimeWithNotifyRemoteTerminalViewPresenceChanged ext
   ): () => void {
     if (viewer?.deviceId) {
       this.terminalViewerDevices.record(viewer.deviceId, ptyId)
+    }
+    if (isPodPtyId(ptyId)) {
+      auditPodTerminal('attach', { pod: podPtyProvider().podOf(ptyId), ptyId })
     }
     const isSilent =
       mobileClientId === undefined

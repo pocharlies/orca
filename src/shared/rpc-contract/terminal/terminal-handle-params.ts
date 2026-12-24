@@ -86,7 +86,9 @@ export const TerminalReveal = lazyZodSchema(() =>
 export const TerminalInspectProcess = lazyZodSchema(() =>
   TerminalHandle.extend({
     // Additive request member understood by newer hosts; legacy hosts safely ignore it.
-    scanChildProcesses: z.boolean().optional()
+    scanChildProcesses: z.boolean().optional(),
+    /** Ask whether the shell has work started before this moment; needs `expectedIncarnationId`. */
+    runningWorkSinceMs: z.number().int().positive().optional()
   })
 )
 

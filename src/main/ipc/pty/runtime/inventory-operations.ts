@@ -1,5 +1,6 @@
 import { getPtyIdsForHost } from '../provider/ownership-state'
 import { getProvider, localProvider, registeredPtyProviders } from '../provider/registry'
+import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -36,7 +37,9 @@ export async function listProcessesWithHostScopeFromRuntimeController(
       const isLocal = hostId === LOCAL_EXECUTION_HOST_ID
       try {
         return {
-          processes: await (isLocal ? provider.listProcesses() : provider.listProcesses(opts)),
+          processes: isLocal
+            ? [...(await provider.listProcesses()), ...(await podPtyProvider().listProcesses())]
+            : await provider.listProcesses(opts),
           hostId
         }
       } catch (error) {
@@ -67,9 +70,13 @@ export async function listProcessesFromRuntimeController(
 ) {
   if (hostId === LOCAL_EXECUTION_HOST_ID) {
     // Local inventory keeps its own deadline (#18078); only a target scope is forwarded.
-    return localProvider.listProcesses(
-      opts?.ptyIds ? { ptyIds: opts.ptyIds, targetOwnerOnly: opts.targetOwnerOnly } : undefined
-    )
+    const [here, inPods] = await Promise.all([
+      localProvider.listProcesses(
+        opts?.ptyIds ? { ptyIds: opts.ptyIds, targetOwnerOnly: opts.targetOwnerOnly } : undefined
+      ),
+      podPtyProvider().listProcesses(opts)
+    ])
+    return [...here, ...inPods]
   }
   if (hostId !== undefined) {
     try {

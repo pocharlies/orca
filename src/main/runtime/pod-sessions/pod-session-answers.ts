@@ -59,3 +59,14 @@ export const PodWorktreeAnswer = lazyZodSchema(() =>
 )
 
 export const PodListAnswer = lazyZodSchema(() => z.record(z.string(), z.unknown()))
+
+export const PodTerminalsAnswer = lazyZodSchema(() =>
+  z.object({
+    terminals: z.array(z.object({ handle: z.string(), incarnationId: z.string().nullish() })),
+    truncated: z.literal(false)
+  })
+)
+
+export const PodInspectionAnswer = lazyZodSchema(() =>
+  z.object({ process: z.object({ runningWork: z.string().optional() }) })
+)

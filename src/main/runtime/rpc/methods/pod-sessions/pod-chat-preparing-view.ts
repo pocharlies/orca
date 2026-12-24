@@ -10,8 +10,11 @@ import { field } from '../../../pod-sessions/pod-session-routes'
 export const PREPARING = 'Preparando el pod…'
 
 export function note(start: PodChatStart): string {
-  return start.error
-    ? `El pod no arrancó: ${start.error}\nEnvía otro mensaje para reintentar.`
+  if (start.error) {
+    return `El pod no arrancó: ${start.error}\nEnvía otro mensaje para reintentar.`
+  }
+  return start.existingPod
+    ? `Se abre en el pod de este espacio, con la cuenta de Jira del pod (rol ${start.role}).`
     : PREPARING
 }
 

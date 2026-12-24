@@ -54,6 +54,10 @@ const EphemeralVmPodWorkspaceSchema = lazyZodSchema(() =>
   z.object({
     anchorWorktreeId: z.string().min(1),
     podWorktreeId: z.string().min(1),
+    /** What the pod was provisioned on; absent is the recipe's own branch. */
+    branch: z.string().min(1).optional(),
+    /** The Jira account the pod was born with: the only one it ever mounts. */
+    jiraAccount: z.string().min(1).optional(),
     /** The local workspace is the user's own, so its files and terminals stay usable. */
     shared: z.boolean().optional()
   })

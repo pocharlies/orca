@@ -35,9 +35,7 @@ async function reach(route: PodCallRoute, context: RpcContext): Promise<PodRoute
   if (context.callerScope?.kind === 'bot-share') {
     throw new PodSessionError('pod_caller_not_local', 'A shared agent cannot reach a ticket pod.')
   }
-  if (route.pod.down) {
-    await podSessions(context.runtime).wake(route.pod.instanceId)
-  }
+  await podSessions(context.runtime).wake(route.pod.instanceId)
   return route.pod
 }
 

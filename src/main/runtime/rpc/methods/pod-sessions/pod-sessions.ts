@@ -17,10 +17,16 @@ import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-owned/remote-owned-reads'
 import { resumePodChats } from '../../../pod-sessions/pod-chat-handoff'
+import {
+  onPodTerminalClosed,
+  podPtyProvider,
+  setPodTerminalWake
+} from '../../../../providers/pod-pty/pod-pty-provider'
 import { resolvePodRecipe } from '../../../pod-sessions/pod-session-recipe'
 import { podWorkspaceRevision } from '../../../pod-sessions/pod-workspace-revision'
 import { isActiveWorker } from '../../../pod-sessions/pod-session-release'
-import { PodSessionService, type PodSessionDeps } from '../../../pod-sessions/pod-session-service'
+import { PodSessionService } from '../../../pod-sessions/pod-session-service'
+import type { PodSessionDeps } from '../../../pod-sessions/pod-session-deps'
 import { OWNER_RPC_CALLER_SCOPE } from '../../callers/rpc-caller-scope'
 import { defineMethod, type RpcContext } from '../../core'
 
@@ -33,8 +39,15 @@ const services = new WeakMap<OrcaRuntimeService, PodSessionService>()
 export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
   let service = services.get(runtime)
   if (!service) {
-    service = new PodSessionService(podSessionDeps(runtime))
+    const created = new PodSessionService(podSessionDeps(runtime))
+    service = created
     services.set(runtime, service)
+    setPodTerminalWake((id) => created.wake(id))
+    onPodTerminalClosed((id) => {
+      void created
+        .shellClosed(id)
+        .catch((error: unknown) => console.warn('[pod-sessions] release failed', id, error))
+    })
     resumePodChats(getAppEnvironment().getPath('userData'), service)
   }
   return service
@@ -56,6 +69,7 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
   const transport = createOrchestrationEnvironmentTransport()
   return {
     userDataPath,
+    shellsEnded: (instanceId) => podPtyProvider().forgetPod(instanceId),
     showRepo: (selector) => runtime.showRepo(selector),
     resolveRecipe: (projectPath) => resolvePodRecipe(projectPath),
     environments: {

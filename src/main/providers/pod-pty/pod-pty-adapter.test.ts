@@ -1,0 +1,154 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { PodPtyAdapter, type PodTerminalTarget } from './pod-pty-adapter'
+import { withPodTerminalGrant } from './pod-terminal-authority'
+import { mintPodPtyId, PodTerminalMappings } from './pod-terminal-mappings'
+
+const ANCHOR = 'repo::/srv/work/ticket'
+const POD: PodTerminalTarget = {
+  instanceId: 'PRUEBA-1-qa',
+  environment: 'orca-k8s-pod-prueba-1-qa',
+  podWorktreeId: 'pod::/home/orca/repo',
+  projectRoot: '/home/orca/repo',
+  down: false
+}
+
+function harness(
+  targets: PodTerminalTarget[] = [POD],
+  folder = mkdtempSync(join(tmpdir(), 'pt-'))
+) {
+  const calls: { method: string; params: unknown }[] = []
+  const woken: string[] = []
+  const adapter = new PodPtyAdapter({
+    mappings: new PodTerminalMappings(() => folder),
+    transport: {
+      call: async (_environment, method, params) => {
+        calls.push({ method, params })
+        return { terminal: { handle: 'term-1', incarnationId: 'inc-1', connected: true } }
+      },
+      subscribe: () => () => {}
+    },
+    targets: () => targets,
+    target: (id) => targets.find((pod) => pod.instanceId === id),
+    wake: async (id) => void woken.push(id),
+    closed: () => {}
+  })
+  return { adapter, calls, woken, folder }
+}
+
+const asPerson = <T>(work: () => T): T =>
+  withPodTerminalGrant({ caller: 'desktop', deviceId: null }, work)
+
+const open = (adapter: PodPtyAdapter, sessionId: string, extra: Record<string, unknown> = {}) =>
+  adapter.spawn({
+    cols: 80,
+    rows: 24,
+    worktreeId: ANCHOR,
+    sessionId,
+    isNewSession: true,
+    ...extra
+  })
+
+describe('pod terminal', () => {
+  it('sends the pod only the folder and what the person typed', async () => {
+    const { adapter, calls } = harness()
+    const id = mintPodPtyId(ANCHOR)
+    await asPerson(() =>
+      open(adapter, id, {
+        cwd: '/srv/work/ticket/sub',
+        env: { SECRET: 'x' },
+        shellOverride: '/bin/evil'
+      })
+    )
+    asPerson(() => adapter.write(id, 'ls\r'))
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(calls).toEqual([
+      {
+        method: 'terminal.create',
+        params: {
+          worktree: 'id:pod::/home/orca/repo',
+          cwd: '/home/orca/repo/sub',
+          clientMutationId: expect.any(String),
+          presentation: 'background'
+        }
+      },
+      { method: 'terminal.send', params: { terminal: 'term-1', text: 'ls\r' } }
+    ])
+  })
+
+  it('lets nothing reach the pod without a person behind the call', async () => {
+    const { adapter, calls } = harness()
+    const id = mintPodPtyId(ANCHOR)
+    await expect(open(adapter, id)).rejects.toThrow('Only a person')
+    await asPerson(() => open(adapter, id))
+    calls.length = 0
+
+    expect(adapter.write(id, 'rm -rf .\r')).toBe(false)
+    expect(await adapter.writeWithSettlement(id, 'x')).toMatchObject({ outcome: 'refused' })
+    adapter.resize(id, 100, 30)
+    await expect(adapter.shutdown(id)).rejects.toThrow('Only a person')
+    await expect(adapter.attach(id)).rejects.toThrow('Only a person')
+    expect(await adapter.hasChildProcesses(id)).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  it('refuses rather than start something elsewhere', async () => {
+    const pods = harness([POD, { ...POD, instanceId: 'PRUEBA-2-qa' }])
+    const { adapter, calls } = harness()
+    const attempts = [
+      open(pods.adapter, mintPodPtyId(ANCHOR)),
+      open(harness([]).adapter, mintPodPtyId(ANCHOR)),
+      open(adapter, mintPodPtyId(ANCHOR), { cwd: '/etc' }),
+      open(adapter, mintPodPtyId(ANCHOR), { command: 'claude' }),
+      open(adapter, mintPodPtyId(ANCHOR), { isNewSession: undefined }),
+      open(adapter, 'repo::/srv/work/ticket@@abcd1234')
+    ]
+    for (const attempt of asPerson(() => attempts)) {
+      await expect(attempt).rejects.toThrow()
+    }
+    expect([...calls, ...pods.calls]).toEqual([])
+  })
+
+  it('answers nothing about the shell from this server', async () => {
+    const { adapter, calls } = harness()
+    const id = mintPodPtyId(ANCHOR)
+    await asPerson(() => open(adapter, id))
+    calls.length = 0
+
+    await asPerson(async () => {
+      expect(await adapter.getCwd()).toBe('')
+      expect(await adapter.getInitialCwd()).toBe('')
+      await adapter.sendSignal()
+      expect(calls).toEqual([])
+      await adapter.getForegroundProcess(id)
+      await adapter.hasChildProcesses(id)
+    })
+    expect(calls.map((call) => call.method)).toEqual([
+      'terminal.inspectProcess',
+      'terminal.inspectProcess'
+    ])
+  })
+
+  it('does not wake a sleeping pod to restore a pane', async () => {
+    const first = harness()
+    const id = mintPodPtyId(ANCHOR)
+    await asPerson(() => open(first.adapter, id))
+    const later = harness([{ ...POD, down: true }], first.folder)
+
+    await expect(asPerson(() => open(later.adapter, id))).rejects.toThrow('asleep')
+    expect(later.woken).toEqual([])
+    expect(later.calls).toEqual([])
+  })
+
+  it('never overwrites a map it cannot read', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'pt-'))
+    writeFileSync(join(folder, 'pod-terminals.json'), '{broken')
+    const { adapter, calls } = harness([POD], folder)
+
+    await expect(asPerson(() => open(adapter, mintPodPtyId(ANCHOR)))).rejects.toThrow()
+    expect(calls).toEqual([])
+  })
+})

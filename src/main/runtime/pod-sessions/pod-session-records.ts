@@ -1,4 +1,5 @@
 import { getEphemeralVmRecipeResultConnection } from '../../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-recipes'
+import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 
@@ -21,4 +22,18 @@ export function projectRootOf(record: EphemeralVmRuntimeRecord): string {
   return record.recipeResult
     ? getEphemeralVmRecipeResultConnection(record.recipeResult).projectRoot
     : ''
+}
+
+/** A pod keeps the Jira account it was born with and never mounts another. */
+export function assertPodAccount(
+  record: EphemeralVmRuntimeRecord | undefined,
+  account: string
+): void {
+  const held = record?.podWorkspace?.jiraAccount
+  if (held && held !== account) {
+    throw new PodSessionError(
+      'pod_start_failed',
+      `This pod has the Jira account "${held}" and mounts no other.`
+    )
+  }
 }

@@ -1,3 +1,4 @@
+import type { PodSessionDeps } from './pod-session-deps'
 import type { z } from 'zod'
 import { getEphemeralVmRecipeResultConnection } from '../../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-recipes'
 import {
@@ -12,8 +13,7 @@ import {
   PodSessionError,
   type PodSessionOpenResult,
   type PodSessionReleaseRow,
-  type PodSessionRow,
-  type PodSessionWorker
+  type PodSessionRow
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import type { OrcaVmRecipe } from '../../../shared/workspace-setup/orca-yaml-hook-types'
@@ -28,10 +28,9 @@ import { ensurePodChat } from './pod-session-chats'
 import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
 import { notePodConversations } from './pod-provider-sessions'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
-import { heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
+import { assertPodAccount, heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podRows } from './pod-session-rows'
 import { answers, releasePod, unreachable } from './pod-session-release'
-import type { PodWorkspaceRevision } from './pod-workspace-revision'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
   /** A chat opened from a workspace stays in it, instead of in one made for the pod. */
@@ -39,34 +38,6 @@ export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
   /** What the pod checks out, when the chat's workspace is not on the recipe's own branch. */
   branch?: string
   commit?: string
-}
-
-export type PodSessionDeps = {
-  userDataPath: string
-  showRepo(selector: string): Promise<{ id: string; path: string }>
-  resolveRecipe(projectPath: string): Promise<OrcaVmRecipe | null>
-  /** This Orca's pairings, keyed by the pod name. */
-  environments: {
-    has(name: string): Promise<boolean>
-    pair(name: string, pairingCode: string): Promise<string>
-    remove(name: string): Promise<void>
-  }
-  /** Calls the Orca that runs in a pod; rejects when it does not answer. */
-  call(environment: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
-  /** Workers this Orca dispatched to the pod. */
-  workersOn(environment: string): Promise<PodSessionWorker[]>
-  /** What a pod must check out to see a local workspace; throws when it cannot see it all. */
-  workspaceRevision(worktreeId: string): Promise<PodWorkspaceRevision>
-  /** The local workspace that stands in for a pod's, and the chat tabs it shows. */
-  anchors: {
-    ensure(repoId: string, name: string, current: string | undefined): Promise<string>
-    setParent(worktreeId: string, parent: string): Promise<void>
-    /** Whether a chat or agent of this id is this server's own, or it cannot tell. */
-    hosts(sessionId: string): Promise<boolean>
-    showChat(worktreeId: string, sessionId: string): Promise<void>
-    hideChat(worktreeId: string, sessionId: string): Promise<void>
-  }
-  wait(ms: number): Promise<void>
 }
 
 export type Pod = { environment: string; projectRoot: string; reused: boolean }
@@ -78,6 +49,8 @@ export class PodSessionService {
   /** One open at a time per ticket and role, so two callers never make two pods or two chats. */
   private readonly queues = new Map<string, Promise<unknown>>()
   private readonly preparing = new Set<string>()
+  /** The last queued work of each pod that may suspend it. */
+  private readonly releases = new Map<string, Promise<unknown>>()
 
   constructor(readonly deps: PodSessionDeps) {}
 
@@ -123,7 +96,7 @@ export class PodSessionService {
     const ids = listEphemeralVmRuntimes(this.deps.userDataPath)
       .map((record) => record.id)
       .filter((id) => POD_SESSION_INSTANCE_ID.exec(id)?.[1] === ticket)
-    return (await Promise.all(ids.map((id) => this.queued(id, () => this.retire(id))))).filter(
+    return (await Promise.all(ids.map((id) => this.releasing(id, () => this.retire(id))))).filter(
       (row) => row !== null
     )
   }
@@ -140,6 +113,19 @@ export class PodSessionService {
       }
     }
     return row
+  }
+
+  /** Queues work that may suspend the pod, so whoever arrives meanwhile waits for it. */
+  private releasing<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const done = this.queued(id, work)
+    this.releases.set(id, done)
+    const forget = (): void => {
+      if (this.releases.get(id) === done) {
+        this.releases.delete(id)
+      }
+    }
+    void done.then(forget, forget)
+    return done
   }
 
   private queued<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -195,9 +181,12 @@ export class PodSessionService {
     return podRecord(this.deps.userDataPath, id)
   }
 
-  /** Resumes a suspended pod before one of its chats is used. */
+  /** Resumes a suspended pod before it is used; one being suspended is waited for first. */
   wake(id: string): Promise<void> {
-    return this.queued(id, () => this.wakeNow(id))
+    const record = this.record(id)
+    return this.releases.has(id) || (record && isDown(record))
+      ? this.queued(id, () => this.wakeNow(id))
+      : Promise.resolve()
   }
 
   private async wakeNow(id: string): Promise<void> {
@@ -228,9 +217,18 @@ export class PodSessionService {
     }).catch((error: unknown) => console.warn('[pod-sessions] chat not reopened', id, error))
   }
 
+  /** A person closed a shell: release the pod if no chat holds it. */
+  shellClosed(id: string): Promise<void> {
+    return this.releasing(id, async () => {
+      if (!otherChats(this.deps, '', id).any) {
+        await releasePod(this.deps, this.record(id), podNameFor(id))
+      }
+    })
+  }
+
   /** A chat closed from a client: forget it, then release the pod if nothing else runs there. */
   closed(id: string, sessionId: string): Promise<void> {
-    return this.queued(id, async () => {
+    return this.releasing(id, async () => {
       // Its history row is read while the chat is still counted as the pod's.
       await notePodConversations(this.deps, id, podNameFor(id))
       const chats = this.record(id)?.podChatIds?.filter((chat) => chat !== sessionId) ?? []
@@ -275,6 +273,7 @@ export class PodSessionService {
     const name = podNameFor(id)
     const prior = this.record(id)
     const paired = await this.deps.environments.has(name)
+    assertPodAccount(prior, input.jiraAccount)
     const env = {
       ORCA_PODS_JIRA_ROLE: input.role,
       ORCA_PODS_JIRA_CUENTA: input.jiraAccount,

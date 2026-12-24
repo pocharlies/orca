@@ -4,9 +4,14 @@ import {
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import { suspendEphemeralVmRuntime } from '../../ephemeral-vm/runtime-service'
-import { PodListAnswer, PodWorkersAnswer } from './pod-session-answers'
+import {
+  PodInspectionAnswer,
+  PodListAnswer,
+  PodTerminalsAnswer,
+  PodWorkersAnswer
+} from './pod-session-answers'
 import { notePodConversations } from './pod-provider-sessions'
-import type { PodSessionDeps } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 
 const CALL_TIMEOUT_MS = 30_000
 
@@ -67,25 +72,27 @@ export async function releasePod(
   if (!result.ok) {
     return kept(result.error)
   }
-  return result.skipped ? kept('The recipe has no suspend step.') : { environment, suspended: true }
+  if (result.skipped) {
+    return kept('The recipe has no suspend step.')
+  }
+  deps.shellsEnded?.(record.id)
+  return { environment, suspended: true }
 }
 
-/** Why the pod must stay up; null only when its Orca listed everything and all of it was empty. */
+/** Why the pod must stay up; null only when its Orca listed everything and none of it was busy. */
 async function activity(deps: PodSessionDeps, environment: string): Promise<string | null> {
-  const ask = (method: string): Promise<unknown> =>
-    deps.call(environment, method, {}, CALL_TIMEOUT_MS)
-  for (const [method, field] of [
-    ['agent.list', 'agents'],
-    ['terminal.list', 'terminals']
-  ]) {
-    const answer = PodListAnswer.parse(await ask(method))
-    const rows = answer[field]
-    if (!Array.isArray(rows) || answer.truncated !== false) {
-      return `The pod did not list all of its ${field}.`
-    }
-    if (rows.length > 0) {
-      return `${rows.length} ${field} active.`
-    }
+  const ask = (method: string, params: unknown = {}): Promise<unknown> =>
+    deps.call(environment, method, params, CALL_TIMEOUT_MS)
+  const listed = PodListAnswer.parse(await ask('agent.list'))
+  if (!Array.isArray(listed.agents) || listed.truncated !== false) {
+    return 'The pod did not list all of its agents.'
+  }
+  if (listed.agents.length > 0) {
+    return `${listed.agents.length} agents active.`
+  }
+  const busy = await busyShells(ask)
+  if (busy > 0) {
+    return `${busy} terminals active.`
   }
   const { workers, nextCursor } = PodWorkersAnswer.parse(await ask('orchestration.workerList'))
   if (!workers || nextCursor) {
@@ -93,4 +100,26 @@ async function activity(deps: PodSessionDeps, environment: string): Promise<stri
   }
   const running = workers.filter((worker) => isActiveWorker(worker.dispatchStatus))
   return running.length > 0 ? `${running.length} workers active.` : null
+}
+
+/** A shell at its prompt holds nothing: every other one, or one the pod cannot prove idle, does. */
+async function busyShells(
+  ask: (method: string, params?: unknown) => Promise<unknown>
+): Promise<number> {
+  const runningWorkSinceMs = Date.now()
+  const { terminals } = PodTerminalsAnswer.parse(await ask('terminal.list'))
+  let busy = 0
+  for (const { handle, incarnationId } of terminals) {
+    const idle =
+      incarnationId &&
+      PodInspectionAnswer.parse(
+        await ask('terminal.inspectProcess', {
+          terminal: handle,
+          expectedIncarnationId: incarnationId,
+          runningWorkSinceMs
+        })
+      ).process.runningWork === 'idle'
+    busy += idle ? 0 : 1
+  }
+  return busy
 }

@@ -11,6 +11,9 @@ import {
   setLocalWriteUnavailableUnsub
 } from './listener-lifecycle'
 import { localProvider } from './registry'
+import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
+import type { IPtyProvider } from '../../../providers/pty/provider-contract'
+import type { PtyDataEvent } from '../../../providers/pty/events'
 import { clearProviderPtyState } from './state-cleanup'
 import { providerSnapshotRequiredPtys, visibleRendererPtys } from '../delivery/visibility-state'
 import { markPtyEscapeBoundaryUnknown } from '../delivery/pty-escape-boundary'
@@ -20,6 +23,8 @@ import { releaseWithheldHiddenDropMarker } from '../delivery/pty-hidden-delivery
 import type { PtyIpcSession } from '../session'
 import { publishPtyEndpointLoss } from '../../../runtime/terminal/pty-endpoint-loss-signal'
 import { windowHearsPty } from '../../../runtime/client/events/window-relay-guard'
+
+type PtyExit = Parameters<Parameters<IPtyProvider['onExit']>[0]>[0]
 
 export function bindProviderListeners(session: PtyIpcSession): void {
   localDataUnsub?.()
@@ -72,70 +77,79 @@ export function bindProviderListeners(session: PtyIpcSession): void {
   )
 
   // Feed the runtime unless the emitting provider already did via configure().
-  setLocalDataUnsub(
-    localProvider.onData((payload) => {
-      const rawLength = payload.sequenceChars ?? payload.data.length
-      const outputSeq = payload.runtimeFed
-        ? session.runtime?.getPtyOutputSequence(payload.id)
-        : session.runtime?.onPtyData(
-            payload.id,
-            payload.data,
-            Date.now(),
-            rawLength,
-            payload.transformed
-          )
-      session.acceptPtyDataForRenderer(payload, outputSeq)
-    })
-  )
-  setLocalExitUnsub(
-    localProvider.onExit((payload) => {
-      if (!isCurrentPtyExit(payload)) {
+  const onData = (payload: PtyDataEvent): void => {
+    const rawLength = payload.sequenceChars ?? payload.data.length
+    const outputSeq = payload.runtimeFed
+      ? session.runtime?.getPtyOutputSequence(payload.id)
+      : session.runtime?.onPtyData(
+          payload.id,
+          payload.data,
+          Date.now(),
+          rawLength,
+          payload.transformed
+        )
+    session.acceptPtyDataForRenderer(payload, outputSeq)
+  }
+  const onExit = (payload: PtyExit): void => {
+    if (!isCurrentPtyExit(payload)) {
+      return
+    }
+    // Its distro's hook relay may idle out once no bridge terminal remains.
+    const wasWslBridgePty = wslBridgePtyPresence.noteExited(payload.id)
+    const syntheticExit = session.consumeSyntheticKillExit(payload.id, payload.incarnationId)
+    // Daemon restart replaces processes while their panes survive.
+    const settleRestartStop = payload.replacedByRestart
+      ? session.runtime?.intentionalPtyStops?.mark(
+          payload.id,
+          'replaced',
+          payload.incarnationId ?? null
+        )
+      : undefined
+    try {
+      // Flush any withheld hidden-drop marker before teardown wipes drop memory so kept panes still restore final output.
+      if (!syntheticExit) {
+        invalidateHiddenRendererPtyTail(session, payload.id)
+      }
+      if (!payload.runtimeFed) {
+        const viewShown = visibleRendererPtys.has(payload.id)
+        clearProviderPtyState(payload.id, { exitProven: true })
+        ptyOwnership.delete(payload.id)
+        if (syntheticExit) {
+          session.runtime?.markPtyStopRequested(payload.id)
+        }
+        session.runtime?.onPtyExit(payload.id, payload.code, payload.incarnationId, {
+          providerExitObserved: true,
+          ...(viewShown ? { viewShown } : {}),
+          ...(payload.cause ? { cause: payload.cause } : {}),
+          ...(payload.hostLost ? { hostLost: true } : {})
+        })
+      }
+      // Control replies may overtake stream data; physical exit must still retire late output.
+      if (syntheticExit) {
         return
       }
-      // Its distro's hook relay may idle out once no bridge terminal remains.
-      const wasWslBridgePty = wslBridgePtyPresence.noteExited(payload.id)
-      const syntheticExit = session.consumeSyntheticKillExit(payload.id, payload.incarnationId)
-      // Daemon restart replaces processes while their panes survive.
-      const settleRestartStop = payload.replacedByRestart
-        ? session.runtime?.intentionalPtyStops?.mark(
-            payload.id,
-            'replaced',
-            payload.incarnationId ?? null
-          )
-        : undefined
-      try {
-        // Flush any withheld hidden-drop marker before teardown wipes drop memory so kept panes still restore final output.
-        if (!syntheticExit) {
-          invalidateHiddenRendererPtyTail(session, payload.id)
-        }
-        if (!payload.runtimeFed) {
-          const viewShown = visibleRendererPtys.has(payload.id)
-          clearProviderPtyState(payload.id, { exitProven: true })
-          ptyOwnership.delete(payload.id)
-          if (syntheticExit) {
-            session.runtime?.markPtyStopRequested(payload.id)
-          }
-          session.runtime?.onPtyExit(payload.id, payload.code, payload.incarnationId, {
-            providerExitObserved: true,
-            ...(viewShown ? { viewShown } : {}),
-            ...(payload.cause ? { cause: payload.cause } : {}),
-            ...(payload.hostLost ? { hostLost: true } : {})
-          })
-        }
-        // Control replies may overtake stream data; physical exit must still retire late output.
-        if (syntheticExit) {
-          return
-        }
-        // Exit cause belongs to runtime records; forward non-WSL host loss so mounted panes arm reveal recovery without auto-booting stopped WSL distros.
-        session.sendPtyExitToRenderer({
-          id: payload.id,
-          code: payload.code,
-          ...(payload.incarnationId ? { incarnationId: payload.incarnationId } : {}),
-          ...(payload.hostLost && !wasWslBridgePty ? { hostLost: true } : {})
-        })
-      } finally {
-        settleRestartStop?.(true)
-      }
-    })
-  )
+      // Exit cause belongs to runtime records; forward non-WSL host loss so mounted panes arm reveal recovery without auto-booting stopped WSL distros.
+      session.sendPtyExitToRenderer({
+        id: payload.id,
+        code: payload.code,
+        ...(payload.incarnationId ? { incarnationId: payload.incarnationId } : {}),
+        ...(payload.hostLost && !wasWslBridgePty ? { hostLost: true } : {})
+      })
+    } finally {
+      settleRestartStop?.(true)
+    }
+  }
+  // Shells in ticket pods feed the same runtime and windows.
+  const podData = podPtyProvider().onData(onData)
+  const podExit = podPtyProvider().onExit(onExit)
+  const localData = localProvider.onData(onData)
+  const localExit = localProvider.onExit(onExit)
+  setLocalDataUnsub(() => {
+    localData()
+    podData()
+  })
+  setLocalExitUnsub(() => {
+    localExit()
+    podExit()
+  })
 }

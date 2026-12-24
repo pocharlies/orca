@@ -6,11 +6,16 @@ import {
   routePodCall,
   startSelector
 } from '../../pod-sessions/pod-session-routes'
+import { auditPodTerminal } from '../../../providers/pod-pty/pod-terminal-authority'
+import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
+import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
+import { podTerminalCaller } from './pod-terminal-scope'
 import type { RpcContext, RpcRequest } from '../core'
 
 // What reads or changes a workspace's folder: a pod's local one holds none of the ticket's work.
-const FOLDER_METHODS =
-  /^(?:files|git|github|gitlab|hostedReview|terminal)\.|^session\.tabs\.openFile$/
+const FOLDER_METHODS = /^(?:files|git|github|gitlab|hostedReview)\.|^session\.tabs\.openFile$/
+// A person's shell on a pod's workspace starts in the pod; see the pod PTY provider.
+const SHELL_STARTS = new Set(['terminal.create', 'terminal.split', 'session.tabs.createTerminal'])
 
 /** A ticket pod's chat is answered by the Orca in its pod, never by this server.
  *  `emit` marks a streaming method. */
@@ -23,6 +28,7 @@ export async function answerTicketPod(
   { handled: false; emit?: (result: unknown) => void } | { handled: true; result: unknown }
 > {
   const { method } = request
+  refuseOnPodShell(method, params, context)
   // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
   if (emit && method === 'agentSession.subscribeStatus') {
     const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
@@ -56,11 +62,21 @@ export async function answerTicketPod(
     }
   }
   const tabs = method.startsWith('session.tabs.')
-  const folder =
-    startSelector(method, params) ??
-    (FOLDER_METHODS.test(method) ? field(params, 'worktree') : null)
+  // Anyone else's terminal on a pod's workspace is refused: the CLI, a plugin, an agent.
+  const personsShell = SHELL_STARTS.has(method) && podTerminalCaller(context) !== null
+  // Built here so a shell can wake and release its pod even right after a restart.
+  if (personsShell && currentPodRoutes().length > 0) {
+    const { podSessions } = await import('../methods/pod-sessions/pod-sessions')
+    podSessions(context.runtime)
+  }
+  const folder = personsShell
+    ? null
+    : (startSelector(method, params) ??
+      (FOLDER_METHODS.test(method) || method.startsWith('terminal.')
+        ? field(params, 'worktree')
+        : null))
   // Without a selector a window opens it wherever it is, which may be a pod's local workspace.
-  const unnamed = method === 'terminal.create' && typeof folder !== 'string'
+  const unnamed = method === 'terminal.create' && typeof field(params, 'worktree') !== 'string'
   if (!tabs && !folder && !unnamed && !isChatMethod(method)) {
     return { handled: false }
   }
@@ -74,7 +90,11 @@ export async function answerTicketPod(
       'Name the workspace of the new terminal: one that stands for a ticket pod cannot have one.'
     )
   }
-  if (typeof folder === 'string') {
+  // Listing and stopping a workspace's shells is the person's too.
+  if (
+    typeof folder === 'string' &&
+    !(method.startsWith('terminal.') && podTerminalCaller(context))
+  ) {
     await refuseOnPodWorkspace(context, folder)
   }
   const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
@@ -98,6 +118,20 @@ export async function answerTicketPod(
   }
 }
 
+/** A pod shell's handle answers only a person: what it shows can hold secrets. */
+function refuseOnPodShell(method: string, params: unknown, context: RpcContext): void {
+  const handle = method.startsWith('terminal.') ? field(params, 'terminal') : null
+  if (typeof handle !== 'string' || podTerminalCaller(context)) {
+    return
+  }
+  const ptyId = context.runtime.resolveLeafForHandle?.(handle)?.ptyId
+  if (ptyId && isPodPtyId(ptyId)) {
+    const reason = 'Only a person, from an Orca app, can use a ticket pod terminal.'
+    auditPodTerminal('refused', { pod: podPtyProvider().podOf(ptyId), ptyId, reason })
+    throw new PodSessionError('pod_caller_not_local', reason)
+  }
+}
+
 async function refuseOnPodWorkspace(context: RpcContext, selector: string): Promise<void> {
   // A selector this server cannot resolve is left to the method, which fails on it too.
   const id = selector.startsWith('id:')
@@ -109,7 +143,7 @@ async function refuseOnPodWorkspace(context: RpcContext, selector: string): Prom
   if (currentPodRoutes().some((route) => !route.shared && route.anchorWorktreeId === id)) {
     throw new PodSessionError(
       'pod_unreachable',
-      "This workspace stands for a ticket pod: its files, git and terminals are in the pod, not here, and can't be used from this app yet."
+      "This workspace stands for a ticket pod: its files and git are in the pod, not here, and can't be used from this app yet."
     )
   }
 }

@@ -1,5 +1,6 @@
 import { afterRequestWrites } from '../../persistence/request-write-scope'
 import { answerTicketPod } from './dispatch/ticket-pod-dispatch'
+import { podScoped } from './dispatch/pod-terminal-scope'
 import {
   isStreamingMethod,
   type RpcAnyMethodDeclaration,
@@ -168,7 +169,7 @@ export class RpcDispatcher {
       if (podChat.handled) {
         return
       }
-      const result = await method.handler(params, context, podChat.emit ?? emit)
+      const result = await podScoped(method)(params, context, podChat.emit ?? emit)
       recordRuntimeFeatureInteraction(
         this.runtime,
         request.method,
@@ -280,7 +281,7 @@ export class RpcDispatcher {
           context.caller,
           () =>
             answer(() =>
-              method.handler(effectiveParams, {
+              podScoped(method)(effectiveParams, {
                 ...context,
                 authenticatedCallerFingerprint:
                   mutation?.identity.callerFingerprint ?? callerFingerprint,

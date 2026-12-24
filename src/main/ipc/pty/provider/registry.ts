@@ -6,6 +6,8 @@ import {
   toRelaySshPtyId
 } from '../../../../shared/remote-runtime/ssh/ssh-pty-id'
 import { ptyOwnership } from './ownership-state'
+import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
+import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
 import type { TerminalOscColorQueryReplyColors } from '../../../../shared/terminal/protocol/queries/terminal-osc-color-reply'
 import { colorQueryReplyColorsEqual } from '../../../../shared/terminal/pty/ingress/pty-owner-color-query-colors'
 import {
@@ -109,6 +111,10 @@ export function isDispatchablePtyHost(hostId: ResolvedPtyHost): boolean {
 }
 
 export function getProviderForPty(ptyId: string): IPtyProvider {
+  // A shell in a ticket pod never falls back to this server, even with its map gone.
+  if (isPodPtyId(ptyId)) {
+    return podPtyProvider()
+  }
   const hostId = resolvePtyExecutionHost(ptyId)
   if (hostId === 'foreign') {
     throw new PtyHostNotDispatchableError(hostId)

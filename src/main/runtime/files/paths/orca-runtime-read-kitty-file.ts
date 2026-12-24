@@ -1,6 +1,7 @@
 import { RuntimeWorkspaceSelectors } from '../../workspaces/workspace-selectors'
 import { isFloatingWorkspaceId } from '../../../../shared/workspace/identity/floating-workspace-worktree'
 import { getProviderForPty } from '../../../ipc/pty/provider/registry'
+import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
 import { readTerminalKittyFile } from '../../terminal/output/terminal-kitty-file-read'
 import type {
   TerminalKittyFileRequest,
@@ -20,7 +21,8 @@ export abstract class OrcaRuntimeWithReadKittyFile extends RuntimeWorkspaceSelec
     if (!ptyId || !pty?.connected) {
       throw new Error('no_connected_pty')
     }
-    if (pty.connectionId) {
+    // A pod shell's output must not make this server read its own files.
+    if (pty.connectionId || isPodPtyId(ptyId)) {
       throw new Error('Kitty image file must be read on the terminal execution host')
     }
     getProviderForPty(ptyId)

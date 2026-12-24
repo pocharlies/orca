@@ -3,6 +3,7 @@ import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemera
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import { POD_SESSION_INSTANCE_ID } from '../../../shared/remote-runtime/pod-sessions'
 import { POD_RECIPE_ID } from './pod-session-recipe'
+import { projectRootOf } from './pod-session-records'
 
 /** The name the recipe gives the pod (`sanitize` in orca-pods' k8s-lib.sh). */
 export function podNameFor(instanceId: string): string {
@@ -20,6 +21,8 @@ export type PodRoute = {
   environment: string
   anchorWorktreeId: string
   podWorktreeId: string
+  /** Where the workspace lives inside the pod. */
+  projectRoot: string
   sessionIds: ReadonlySet<string>
   down: boolean
   shared: boolean
@@ -35,6 +38,7 @@ function podRoutes(records: readonly EphemeralVmRuntimeRecord[]): PodRoute[] {
             environment: podNameFor(record.id),
             anchorWorktreeId: record.podWorkspace.anchorWorktreeId,
             podWorktreeId: record.podWorkspace.podWorktreeId,
+            projectRoot: projectRootOf(record),
             sessionIds: new Set(record.podChatIds),
             down: record.status === 'suspended' || record.status === 'resume_failed',
             shared: record.podWorkspace.shared === true,

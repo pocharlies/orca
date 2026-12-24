@@ -4,6 +4,7 @@ import { LocalPtyProvider } from '../../../providers/local-pty/local-pty-provide
 import { isValidTerminalTabId } from '../../../../shared/workspace-layout/terminal-surfaces/terminal-tab-id'
 import { isTerminalLeafId } from '../../../../shared/workspace-layout/stable-pane-id'
 import { getProvider } from '../provider/registry'
+import { podPtyProvider, podSpawnSessionId } from '../../../providers/pod-pty/pod-pty-provider'
 import {
   isClaudeLaunchCommand,
   recoverFreshSpawnProviderRouting,
@@ -48,7 +49,10 @@ export async function prepareRuntimePtySpawn(
     }
   }
   // SSH execution is rejected here; remaining preparation belongs to this machine.
-  ctx.provider = getProvider(getConnectionExecutionHostId(args.connectionId))
+  const podSessionId = podSpawnSessionId(args.worktreeId, args.sessionId, args.isNewSession)
+  ctx.provider = podSessionId
+    ? podPtyProvider()
+    : getProvider(getConnectionExecutionHostId(args.connectionId))
   const freshSpawnRecovery = ctx.preAdoptedStablePane
     ? undefined
     : recoverFreshSpawnProviderRouting(ctx.provider, args.sessionId, args.isNewSession)
@@ -60,6 +64,7 @@ export async function prepareRuntimePtySpawn(
     !(ctx.provider instanceof LocalPtyProvider) && !routesFreshSpawnsToLocalProvider(ctx.provider)
   ctx.callerRequestedSessionId = args.sessionId
   ctx.requestedSessionId =
+    podSessionId ??
     ctx.callerRequestedSessionId ??
     (ctx.isDaemonHostSpawn && args.agentSessionCreateOperationId
       ? ptySessionIdForAgentCreateOperation(args.worktreeId, args.agentSessionCreateOperationId)
@@ -71,7 +76,9 @@ export async function prepareRuntimePtySpawn(
   ctx.ownsNewIncarnation =
     !ctx.preAdoptedStablePane &&
     ctx.isDaemonHostSpawn &&
-    (ctx.callerRequestedSessionId === undefined || args.isNewSession === true)
+    (ctx.callerRequestedSessionId === undefined ||
+      args.isNewSession === true ||
+      (podSessionId !== null && podSessionId !== ctx.callerRequestedSessionId))
   // Runtime requests use planned command runtime, or project runtime plus explicit --shell; they have no renderer runtime.
   const target = await resolvePtySpawnStartupTarget({
     worktreeId: args.worktreeId,

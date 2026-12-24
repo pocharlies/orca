@@ -6,7 +6,8 @@ import {
 } from '../../../shared/remote-runtime/pod-sessions'
 import { PodAgentsAnswer, PodLaunchAnswer, PodWorkersAnswer } from './pod-session-answers'
 import { isActiveWorker, unreachable } from './pod-session-release'
-import type { Pod, PodSessionDeps, PodSessionOpenInput } from './pod-session-service'
+import type { Pod, PodSessionOpenInput } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 
 const CALL_TIMEOUT_MS = 30_000
 const LAUNCH_TIMEOUT_MS = 180_000

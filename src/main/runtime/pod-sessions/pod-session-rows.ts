@@ -8,7 +8,7 @@ import { keepPodChats } from './pod-session-anchor'
 import { runningPodContents } from './pod-session-chats'
 import { heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
 import { podNameFor } from './pod-session-routes'
-import type { PodSessionDeps } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 
 export async function podRows(
   deps: PodSessionDeps,

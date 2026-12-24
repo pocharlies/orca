@@ -9,7 +9,8 @@ import {
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
-import { PodSessionService, type PodSessionDeps } from './pod-session-service'
+import { PodSessionService } from './pod-session-service'
+import type { PodSessionDeps } from './pod-session-deps'
 
 const pairingCode = `orca://pair?code=${Buffer.from(
   JSON.stringify({
@@ -240,6 +241,28 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\nsuspended\nresumed\n')
   })
 
+  it('never opens a pod with another Jira account than its own', async () => {
+    const pods = service(succeeding())
+    await pods.open({ ...input, noChat: true })
+
+    await expect(pods.open({ ...input, noChat: true, jiraAccount: 'other' })).rejects.toThrow(
+      'mounts no other'
+    )
+  })
+
+  it('wakes a pod asked for while it was being suspended', async () => {
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    await pods.open({ ...input, noChat: true })
+    writeFileSync(
+      join(root, 'resume.sh'),
+      succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
+    )
+
+    await Promise.all([pods.release('INFRA-1'), pods.wake('INFRA-1-devops')])
+
+    expect(log()).toBe('created\nsuspended\nresumed\n')
+  })
+
   it('shows the chat on the anchor, and releases the pod when its last chat closes', async () => {
     const pods = service(succeeding(), new Set(), (method) => empty[method])
     await pods.open(input)
@@ -249,6 +272,37 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
 
     expect(shown.size).toBe(0)
     expect(log()).toBe('created\nsuspended\n')
+  })
+
+  it('lets another workspace join a pod only on its branch', async () => {
+    const pods = service(succeeding())
+    const from = (anchorWorktreeId: string, branch: string) =>
+      pods.open({ ...input, noChat: true, anchorWorktreeId, branch })
+
+    await from('repo::/first', 'feature')
+
+    await expect(from('repo::/second', 'other')).rejects.toThrow('another branch')
+    await expect(from('repo::/second', 'feature')).resolves.toBeDefined()
+  })
+
+  it('releases a pod whose shell sits at its prompt, not one still working', async () => {
+    let runningWork = 'running'
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (method === 'terminal.list') {
+        return { terminals: [{ handle: 'term-1', incarnationId: 'inc-1' }], truncated: false }
+      }
+      if (method === 'terminal.inspectProcess') {
+        return { process: { runningWork } }
+      }
+      return method === 'agent.list' ? { agents: [], truncated: false } : empty[method]
+    })
+    await pods.open({ ...input, noChat: true })
+
+    expect((await pods.release('INFRA-1'))[0]).toMatchObject({ suspended: false })
+    runningWork = 'unverifiable'
+    expect((await pods.release('INFRA-1'))[0]).toMatchObject({ suspended: false })
+    runningWork = 'idle'
+    expect((await pods.release('INFRA-1'))[0]).toMatchObject({ suspended: true })
   })
 
   it('keeps a pod up while another chat stays open in it', async () => {

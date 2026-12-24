@@ -7,6 +7,7 @@ import {
   routesFreshSpawnsToLocalProvider
 } from '../host-env/fresh-spawn-routing'
 import { getProvider } from '../provider/registry'
+import { isPodTerminalPlace } from '../../../providers/pod-pty/pod-pty-provider'
 import { resolvePtySpawnStartupTarget } from '../host-env/spawn-startup-target'
 import type { PtyIpcSpawnState } from './spawn-state'
 import { localPtySpawnCwd } from '../host-env/spawn-cwd'
@@ -14,6 +15,10 @@ import { getConnectionExecutionHostId } from '../../../../shared/execution-host/
 
 export async function preparePtyIpcSpawnPreflight(ctx: PtyIpcSpawnState): Promise<void> {
   const args = ctx.args
+  // This path carries no transport identity, so it never reaches a pod.
+  if (isPodTerminalPlace(args.worktreeId, args.sessionId)) {
+    throw new Error('A ticket pod terminal cannot be opened from this window.')
+  }
   // Establish local daemon identity before yielding so early output can be hidden; SSH execution is rejected here.
   ctx.provider = getProvider(getConnectionExecutionHostId(args.connectionId))
   ctx.isDaemonHostSpawn =
