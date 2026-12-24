@@ -747,6 +747,16 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\nsuspended\ncreated\n')
   })
 
+  // Answering true for a pod still up would arm its overdue deadline again at once, forever.
+  it('does not call asleep a running pod whose pairing is gone', async () => {
+    const paired = new Set<string>()
+    const pods = service(succeeding(), paired, (method) => empty[method])
+    await pods.open({ ...input, noChat: true })
+    paired.clear()
+
+    expect(await pods.sleepIdle('INFRA-1-devops')).toBe(false)
+  })
+
   it('never destroys a pod this Orca already had paired', async () => {
     const sessions = service(
       `echo 'el pod ya es de otro rol' >&2; exit 1`,

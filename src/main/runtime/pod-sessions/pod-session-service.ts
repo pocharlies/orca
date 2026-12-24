@@ -217,7 +217,8 @@ export class PodSessionService {
   sleepIdle(id: string): Promise<boolean> {
     return this.releasing(id, async () => {
       const row = await releasePod(this.deps, this.record(id), podNameFor(id), true)
-      return row?.suspended ?? true
+      // Only a pod that is down leaves the sleeper: one left up waits its whole time again.
+      return row?.suspended ?? isDown(this.record(id))
     })
   }
 
