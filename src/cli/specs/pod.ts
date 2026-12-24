@@ -37,7 +37,7 @@ export const POD_COMMAND_SPECS: CommandSpec[] = [
     usage: 'orca pod release --ticket <KEY> [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'ticket'],
     notes: [
-      'A pod with a chat, agent, terminal or worker stays up, as does one that does not answer. The output says why.'
+      'A pod with a chat, agent, busy terminal or worker stays up, as does one that does not answer. The output says why.'
     ],
     examples: ['orca pod release --ticket INFRA-12 --json']
   },

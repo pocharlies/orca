@@ -51,7 +51,7 @@ const EntrySchema = lazyZodSchema(() =>
   })
 )
 
-export type PodChatHistoryEntry = z.infer<typeof EntrySchema>
+type PodChatHistoryEntry = z.infer<typeof EntrySchema>
 
 const PodRows = lazyZodSchema(() =>
   z.object({

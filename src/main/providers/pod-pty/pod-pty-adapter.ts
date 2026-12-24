@@ -25,7 +25,7 @@ export type PodTerminalTarget = {
   down: boolean
 }
 
-export type PodPtyDeps = {
+type PodPtyDeps = {
   mappings: PodTerminalMappings
   transport: PodTerminalTransport
   /** The pods a local workspace stands for. */

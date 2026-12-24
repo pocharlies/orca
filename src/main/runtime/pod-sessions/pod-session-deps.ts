@@ -10,7 +10,6 @@ export type PodSessionDeps = {
   environments: {
     has(name: string): Promise<boolean>
     pair(name: string, pairingCode: string): Promise<string>
-    remove(name: string): Promise<void>
   }
   /** Calls the Orca that runs in a pod; rejects when it does not answer. */
   call(

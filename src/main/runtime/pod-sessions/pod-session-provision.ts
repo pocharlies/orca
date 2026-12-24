@@ -31,7 +31,7 @@ import type { Pod, PodSessionOpenInput } from './pod-session-service'
 const CALL_TIMEOUT_MS = 30_000
 const REPO_ADD_ATTEMPTS = 6
 
-export async function resumePod(
+async function resumePod(
   deps: PodSessionDeps,
   id: string,
   repoPath: string,

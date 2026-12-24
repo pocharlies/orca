@@ -77,13 +77,13 @@ export class PodSessionService {
     }).catch((error: unknown) => console.warn('[pod-sessions] chat start failed', id, error))
   }
 
-  /** A chat closed while preparing: whatever its pod got to be is destroyed. */
+  /** A chat closed while preparing: it is discarded, and a pod left with no chat is suspended. */
   dropChat(sessionId: string): void {
     const start = podChatStart(this.deps.userDataPath, sessionId)
     if (start) {
       savePodChatStart(this.deps.userDataPath, sessionId, { ...start, cancelled: true })
       void this.queued(start.instanceId, () => discardPodChat(this.deps, sessionId)).catch(
-        (error: unknown) => console.warn('[pod-sessions] pod not destroyed', error)
+        (error: unknown) => console.warn('[pod-sessions] chat not discarded', error)
       )
     }
   }

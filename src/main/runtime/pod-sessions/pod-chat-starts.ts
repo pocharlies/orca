@@ -23,7 +23,7 @@ const PodChatStartSchema = lazyZodSchema(() =>
     /** What was asked of the pod, replayed as is: the same envelope never makes a second chat. */
     podCreate: z.record(z.string(), z.unknown()).optional(),
     error: z.string().optional(),
-    /** Closed while preparing: its pod is destroyed and then the entry. */
+    /** Closed while preparing: the chat is discarded and then the entry. */
     cancelled: z.boolean().optional(),
     /** Each send as the client spelled it, delivered once and in order. */
     queued: z.array(

@@ -67,7 +67,7 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
   return service
 }
 
-/** The one place that decides who may drive ticket pods: local callers, never a paired device. */
+/** Who may call `podSession.*`: local callers, never a paired device. */
 function podSessionsFor({ runtime, pairedDeviceId }: RpcContext): PodSessionService {
   if (pairedDeviceId !== undefined) {
     throw new PodSessionError(
@@ -107,11 +107,6 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
           source: 'ephemeral-vm'
         })
         return environment.id
-      },
-      remove: async (name) => {
-        if ((await listEnvironments(userDataPath)).some((entry) => entry.name === name)) {
-          await removeEnvironment(userDataPath, name)
-        }
       }
     },
     call: async (environment, method, params, timeoutMs, meta) => {

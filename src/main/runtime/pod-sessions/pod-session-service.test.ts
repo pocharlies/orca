@@ -106,9 +106,6 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
         pair: async (name) => {
           paired.add(name)
           return 'environment-id'
-        },
-        remove: async (name) => {
-          paired.delete(name)
         }
       },
       call: async (_environment, method, params) => {
