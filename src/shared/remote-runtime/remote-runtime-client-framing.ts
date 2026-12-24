@@ -115,8 +115,12 @@ export function createRemoteRuntimeClientHandshake(
   })
   let readyAccepted = false
   let authShapeRefused = false
+  // Why now: read in the socket's 'open' event, it would throw uncaught if another socket latched v2
+  // meanwhile. A hello carries no secret; the gate is read again at ready and before the credential.
+  const hello = handshake.helloText()
   return {
     ...handshake,
+    helloText: () => hello,
     observeStatusResult: (result) =>
       observeRemoteRuntimeHostStatusCapabilities(hostPublicKeyB64, result),
     acceptReadyText: (frame) => {
