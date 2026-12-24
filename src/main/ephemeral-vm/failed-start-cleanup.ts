@@ -5,6 +5,7 @@ import {
 } from '../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-recipes'
 import type { EphemeralVmRuntimeRecord } from '../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import {
+  listEphemeralVmRuntimes,
   upsertEphemeralVmRuntime,
   upsertEphemeralVmRuntimeRollbackRecovery
 } from '../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
@@ -25,6 +26,23 @@ type FailedStart = {
   createdAt?: number
 }
 
+/** A record written anew keeps its pod's workspace and chats: without them calls run here. */
+export function keptPodFields(userDataPath: string, id: string): Partial<EphemeralVmRuntimeRecord> {
+  const {
+    podWorkspace,
+    podChatIds,
+    podProviderSessions,
+    agentSessionId
+  }: Partial<EphemeralVmRuntimeRecord> =
+    listEphemeralVmRuntimes(userDataPath).find((record) => record.id === id) ?? {}
+  return {
+    ...(podWorkspace ? { podWorkspace } : {}),
+    ...(podChatIds ? { podChatIds } : {}),
+    ...(podProviderSessions ? { podProviderSessions } : {}),
+    ...(agentSessionId ? { agentSessionId } : {})
+  }
+}
+
 export async function cleanupFailedEphemeralVmStart(
   args: ProvisionEphemeralVmRuntimeArgs,
   start: FailedStart
@@ -36,8 +54,10 @@ export async function cleanupFailedEphemeralVmStart(
 
   const now = args.now ?? Date.now()
   const connection = getEphemeralVmRecipeResultConnection(start.recipeResult)
+  const id = start.context.instanceId ?? start.context.recipeId
   const recovery: EphemeralVmRuntimeRecord = {
-    id: start.context.instanceId ?? start.context.recipeId,
+    ...keptPodFields(args.userDataPath, id),
+    id,
     recipeId: args.recipe.id,
     recipe: toEphemeralVmRuntimeRecipeSnapshot(args.recipe),
     ...(args.repoId ? { repoId: args.repoId } : {}),

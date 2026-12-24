@@ -8,6 +8,7 @@ import {
   updateEphemeralVmRuntimeStatus
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
+import { cleanupFailedEphemeralVmStart } from '../../ephemeral-vm/failed-start-cleanup'
 import { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { listPending, queuePending } from './pod-pending-messages'
@@ -661,11 +662,37 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
       queuePending(root, waiting(`held-${index}`))
     }
     expect(() => queuePending(root, waiting('one-more'))).toThrow(PodSessionError)
+    const huge = { ...waiting('huge'), sessionId: 'chat-2', params: { text: 'x'.repeat(2 ** 23) } }
+    expect(() => queuePending(root, huge)).toThrow(PodSessionError)
 
     writeFileSync(join(root, 'pod-pending-messages.json'), '{"cut')
 
     expect(listPending(root)).toEqual([])
     expect(readdirSync(root).some((name) => name.includes('.unreadable-'))).toBe(true)
+  })
+
+  it('keeps the pod of a failed start it could not clean up', async () => {
+    const pods = service(succeeding())
+    await pods.open(input)
+    writeFileSync(join(root, 'destroy.sh'), 'exit 1')
+
+    await cleanupFailedEphemeralVmStart(
+      {
+        userDataPath: root,
+        repoPath: root,
+        recipe: { id: 'k8s-pod', name: 'pod', create: 'true', destroy: 'bash destroy.sh' }
+      },
+      {
+        context: { instanceId: 'INFRA-1-devops', recipeId: 'k8s-pod', repoPath: root },
+        recipeResult: { schemaVersion: 1, pairingCode, projectRoot: '/home/orca/repo' }
+      }
+    )
+
+    expect(listEphemeralVmRuntimes(root)[0]).toMatchObject({
+      status: 'cleanup_failed',
+      podChatIds: ['chat-1'],
+      podWorkspace: { anchorWorktreeId: 'repo::/anchors/INFRA-1-devops' }
+    })
   })
 
   const fillRegistry = (): void => {

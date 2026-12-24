@@ -20,7 +20,7 @@ import type {
   ProvisionEphemeralVmRuntimeArgs,
   ProvisionEphemeralVmRuntimeResult
 } from './runtime-service'
-import { cleanupFailedEphemeralVmStart } from './failed-start-cleanup'
+import { cleanupFailedEphemeralVmStart, keptPodFields } from './failed-start-cleanup'
 
 export type EphemeralVmWriteAhead = {
   instanceId: string
@@ -199,15 +199,8 @@ function baseRuntimeRecord(
   args: ProvisionEphemeralVmRuntimeArgs,
   writeAhead: EphemeralVmWriteAhead
 ): Omit<EphemeralVmRuntimeRecord, 'status' | 'updatedAt'> {
-  // A pod provisioned anew keeps its workspace and chats: without them its calls would run here.
-  const prior: Partial<EphemeralVmRuntimeRecord> =
-    findRuntime(args.userDataPath, writeAhead.instanceId) ?? {}
-  const { podWorkspace, podChatIds, podProviderSessions, agentSessionId } = prior
   return {
-    ...(podWorkspace ? { podWorkspace } : {}),
-    ...(podChatIds ? { podChatIds } : {}),
-    ...(podProviderSessions ? { podProviderSessions } : {}),
-    ...(agentSessionId ? { agentSessionId } : {}),
+    ...keptPodFields(args.userDataPath, writeAhead.instanceId),
     id: writeAhead.instanceId,
     recipeId: args.recipe.id,
     recipe: toEphemeralVmRuntimeRecipeSnapshot(args.recipe),

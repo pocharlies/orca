@@ -12,6 +12,7 @@ const SEND_TIMEOUT_MS = 60_000
 const MAX_REFUSED = 50
 const MAX_WAITING_PER_CHAT = 20
 const MAX_WAITING = 200
+const MAX_BYTES = 8 * 1024 * 1024
 /** The codes that mean the pod was not reached, so the same message may go later. */
 const NOT_REACHED = /^(remote_runtime_|runtime_(?!error$)|relay_)|timeout/
 
@@ -52,7 +53,9 @@ export function listPending(userDataPath: string): PodPendingMessage[] {
     // Kept for whoever has to read it; the daemon starts and queues without it.
     const aside = `${path(userDataPath)}.unreadable-${Date.now()}`
     renameSync(path(userDataPath), aside)
-    console.warn('[pod-sessions] the waiting messages could not be read, kept in', aside, error)
+    // Only its name: a parse error quotes the text it failed on, which is someone's message.
+    const cause = error instanceof Error ? error.name : typeof error
+    console.warn('[pod-sessions] the waiting messages could not be read, kept in', aside, cause)
     return []
   }
 }
@@ -91,7 +94,7 @@ function write(userDataPath: string, entries: readonly PodPendingMessage[]): voi
 export function queuePending(userDataPath: string, entry: PodPendingMessage): number {
   const all = listPending(userDataPath)
   if (!all.some((held) => held.id === entry.id)) {
-    assertQueueRoom(listWaiting(userDataPath), entry.sessionId)
+    assertQueueRoom(listWaiting(userDataPath), entry)
     all.push(entry)
     write(userDataPath, all)
     nudgeActivator()
@@ -101,17 +104,21 @@ export function queuePending(userDataPath: string, entry: PodPendingMessage): nu
   )
 }
 
-function assertQueueRoom(waiting: readonly PodPendingMessage[], sessionId: string): void {
-  if (waiting.filter((held) => held.sessionId === sessionId).length >= MAX_WAITING_PER_CHAT) {
+function sizeOf(entries: readonly PodPendingMessage[]): number {
+  return Buffer.byteLength(JSON.stringify(entries))
+}
+
+function assertQueueRoom(waiting: readonly PodPendingMessage[], entry: PodPendingMessage): void {
+  if (waiting.filter((held) => held.sessionId === entry.sessionId).length >= MAX_WAITING_PER_CHAT) {
     throw new PodSessionError(
       'pod_queue_full',
       `This chat already has ${MAX_WAITING_PER_CHAT} messages waiting for its pod. Send it again once they are delivered.`
     )
   }
-  if (waiting.length >= MAX_WAITING) {
+  if (waiting.length >= MAX_WAITING || sizeOf([...waiting, entry]) > MAX_BYTES) {
     throw new PodSessionError(
       'pod_queue_full',
-      `${MAX_WAITING} messages are already waiting for sleeping pods. Send it again once they are delivered.`
+      'The queue of messages for sleeping pods is full. Send it again once they are delivered.'
     )
   }
 }
@@ -182,7 +189,7 @@ export async function deliverPending(
     const rest = listPending(deps.userDataPath).filter((entry) => entry.id !== held.id)
     write(
       deps.userDataPath,
-      refused === undefined ? rest : [...trimRefused(rest), { ...held, refused }]
+      refused === undefined ? rest : trimRefused([...rest, { ...held, refused }])
     )
   }
 }
@@ -203,12 +210,14 @@ function refusalFrom(error: unknown): string {
   throw error
 }
 
+/** The oldest refused go first: a few of them, and never more bytes than the waiting ones. */
 function trimRefused(entries: PodPendingMessage[]): PodPendingMessage[] {
-  const excess = entries.filter((held) => held.refused !== undefined).length - MAX_REFUSED + 1
-  const dropped = new Set(
-    entries.filter((held) => held.refused !== undefined).slice(0, Math.max(0, excess))
-  )
-  return entries.filter((held) => !dropped.has(held))
+  const refused = entries.filter((held) => held.refused !== undefined)
+  while (refused.length > MAX_REFUSED || sizeOf(refused) > MAX_BYTES) {
+    refused.shift()
+  }
+  const kept = new Set(refused)
+  return entries.filter((held) => held.refused === undefined || kept.has(held))
 }
 
 function withoutFence(params: unknown): unknown {

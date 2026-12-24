@@ -645,6 +645,7 @@
     "podSession.list",
     "podSession.open",
     "podSession.release",
+    "podSession.wake",
     "accounts.addClaudeFromConfigDir",
     "accounts.addCodexFromHome",
     "accounts.addDataFromHome",
