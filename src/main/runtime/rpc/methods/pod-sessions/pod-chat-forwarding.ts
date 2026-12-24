@@ -29,9 +29,38 @@ const CALL_TIMEOUT_MS = 60_000
 /** `agent.wait` answers when the turn ends. */
 const WAIT_TIMEOUT_MS = 600_000
 const CLOSING = new Set(['agentSession.close', 'agentSession.delete'])
+/** What someone does in a chat, as opposed to reading it: its pod's idle time starts over. */
+const USES = new Set(
+  [
+    'continueInterrupted',
+    'conversationCommand',
+    'create',
+    'queuedMessageSend',
+    'queuedMessagesResume',
+    'queuedMessagesSendAll',
+    'respondToApproval',
+    'respondToQuestion',
+    'resumeUsageLimitContinue',
+    'rewind',
+    'send',
+    'sendRecorded',
+    'skipAsyncQuestions'
+  ]
+    .map((name) => `agentSession.${name}`)
+    .concat('agent.send')
+)
+
+/** Reading a chat: from anything but a person it leaves a sleeping pod asleep. */
+const READS = new Set([
+  'agent.read',
+  'agent.show',
+  'agentSession.history',
+  'agentSession.options',
+  'agentSession.subscribe'
+])
 
 /** Resolves the pod that answers a chat call, awake and only for a caller who may use it. */
-async function reach(route: PodCallRoute, context: RpcContext): Promise<PodRoute> {
+async function reach(route: PodCallRoute, method: string, context: RpcContext): Promise<PodRoute> {
   if (route.kind === 'refuse') {
     throw new PodSessionError('pod_unreachable', route.reason)
   }
@@ -40,7 +69,9 @@ async function reach(route: PodCallRoute, context: RpcContext): Promise<PodRoute
     throw new PodSessionError('pod_caller_not_local', 'A shared agent cannot reach a ticket pod.')
   }
   const person = isPersonsNewChat(context)
-  if (!(await podSessions(context.runtime).wake(route.pod.instanceId, person))) {
+  const pods = podSessions(context.runtime)
+  const leftAsleep = !person && READS.has(method) && pods.asleep(route.pod.instanceId)
+  if (leftAsleep || !(await pods.wake(route.pod.instanceId, person))) {
     throw new PodSessionError('pod_unreachable', 'The pod is asleep.')
   }
   return route.pod
@@ -68,8 +99,8 @@ export async function answerFromPod(
       return queued
     }
   }
-  const pod = await reach(route, context)
   const { method, orchestrationRequestId, orchestrationContractVersion } = request
+  const pod = await reach(route, method, context)
   const translated = toPod(pod, params)
   const response = await createOrchestrationEnvironmentTransport().call(
     pod.environment,
@@ -83,6 +114,9 @@ export async function answerFromPod(
     const refused = new PodSessionError('pod_unreachable', response.error.message)
     refused.remoteCode = response.error.code
     throw refused
+  }
+  if (USES.has(method)) {
+    podSessions(context.runtime).used(pod.instanceId)
   }
   if (CLOSING.has(method) && route.kind === 'forward') {
     // The chat is already closed; a pod that cannot be released yet stays up.
@@ -120,7 +154,7 @@ export async function streamFromPod(
   context: RpcContext,
   emit: (result: unknown) => void
 ): Promise<void> {
-  const pod = await reach(route, context)
+  const pod = await reach(route, method, context)
   if (route.kind !== 'forward' || context.signal?.aborted) {
     return
   }

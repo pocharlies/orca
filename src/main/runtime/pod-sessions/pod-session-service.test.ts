@@ -223,6 +223,9 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     ])
     expect(log()).toBe('created\nsuspended\n')
     expect(listEphemeralVmRuntimes(root)[0].podProviderSessions).toEqual(['kept'])
+    // `WS-<n>` reads as a ticket key: releasing it would take down a workspace's pod.
+    await sessions.open({ ...input, ticket: 'WS-7', noChat: true })
+    expect(await sessions.release('WS-7')).toEqual([])
   })
 
   it('lists every chat and every active worker of a pod', async () => {
@@ -324,6 +327,38 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     await Promise.all([pods.release('INFRA-1'), pods.wake('INFRA-1-devops', true)])
 
     expect(log()).toBe('created\nsuspended\nresumed\n')
+  })
+
+  // A suspend that dies after deleting the pod would leave a chat that nothing wakes.
+  it('takes a pod as asleep only when its suspend says it is gone', async () => {
+    const sent: unknown[] = []
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (method === 'agent.send') {
+        sent.push(method)
+        return { status: 'accepted' }
+      }
+      return empty[method]
+    })
+    resumable()
+    await pods.open({ ...input, noChat: true })
+    writeFileSync(join(root, 'suspend.sh'), 'cat >/dev/null; exit 1')
+
+    expect((await pods.release('INFRA-1'))[0]).toMatchObject({ suspended: false })
+    expect(pods.asleep('INFRA-1-devops')).toBe(false)
+
+    writeFileSync(
+      join(root, 'suspend.sh'),
+      'cat >/dev/null; echo "suspend: el pod x ya no está y su copia quedó pendiente" >&2; exit 1'
+    )
+    expect((await pods.release('INFRA-1'))[0]).toMatchObject({ suspended: true })
+    expect(pods.asleep('INFRA-1-devops')).toBe(true)
+    queuePending(root, waiting('request-1'))
+    await pods.wake('INFRA-1-devops', true)
+    await pods.wake('INFRA-1-devops', true)
+
+    expect(log()).toBe('created\nresumed\n')
+    expect(sent).toEqual(['agent.send'])
+    expect(listPending(root)).toEqual([])
   })
 
   it('keeps an automatic message for a sleeping pod and delivers it once, on the order', async () => {
@@ -464,36 +499,38 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
   const shell = [{ handle: 'shell', incarnationId: 'inc' }]
 
   it.each([
-    ['an idle chat', 'done', [], '', true],
-    ['a working chat', 'working', [], '', false],
-    ['a chat waiting on the person', 'blocked', [], '', false],
-    ['a shell at its prompt', 'done', shell, 'idle', true],
-    ['a shell with a job', 'done', shell, 'busy', false],
-    ['a shell it cannot inspect', 'done', shell, 'unknown', false]
-  ])('lets a pod with %s sleep or not: %#', async (_case, state, terminals, runningWork, slept) => {
-    let opened = false
-    const pods = service(succeeding(), new Set(), (method) =>
-      !opened
-        ? undefined
-        : method === 'agent.list'
-          ? { agents: [{ orcaSessionId: 'chat-1', kind: 'chat', state }], truncated: false }
-          : method === 'terminal.list'
-            ? { terminals, truncated: false }
-            : method === 'terminal.inspectProcess'
-              ? { process: { runningWork } }
-              : empty[method]
-    )
-    await pods.open(input)
-    writeFileSync(join(root, 'suspend.sh'), `cat >> ${join(root, 'payload')}`)
-    opened = true
+    ['an idle chat', 'done', [], '', 'slept'],
+    ['a working chat', 'working', [], '', 'busy'],
+    ['a chat waiting on the person', 'blocked', [], '', 'busy'],
+    ['a shell at its prompt', 'done', shell, 'idle', 'slept'],
+    ['a shell with a job', 'done', shell, 'busy', 'busy'],
+    ['a shell it cannot inspect', 'done', shell, 'unknown', 'busy']
+  ])(
+    'lets a pod with %s sleep or not: %#',
+    async (_case, state, terminals, runningWork, outcome) => {
+      let opened = false
+      const pods = service(succeeding(), new Set(), (method) =>
+        !opened
+          ? undefined
+          : method === 'agent.list'
+            ? { agents: [{ orcaSessionId: 'chat-1', kind: 'chat', state }], truncated: false }
+            : method === 'terminal.list'
+              ? { terminals, truncated: false }
+              : method === 'terminal.inspectProcess'
+                ? { process: { runningWork } }
+                : empty[method]
+      )
+      await pods.open(input)
+      writeFileSync(join(root, 'suspend.sh'), `cat >> ${join(root, 'payload')}`)
+      opened = true
 
-    expect(await pods.sleepIdle('INFRA-1-devops')).toBe(slept)
+      expect(await pods.sleepIdle('INFRA-1-devops')).toBe(outcome)
 
-    expect(existsSync(join(root, 'payload'))).toBe(slept)
-    if (slept) {
-      expect(JSON.parse(readFileSync(join(root, 'payload'), 'utf8'))).toMatchObject({ idle: true })
+      const payload = join(root, 'payload')
+      const told = existsSync(payload) && readFileSync(payload, 'utf8').includes('"idle":true')
+      expect(told).toBe(outcome === 'slept')
     }
-  })
+  )
 
   it('shows the chat on the anchor, and releases the pod when its last chat closes', async () => {
     const pods = service(succeeding(), new Set(), (method) => empty[method])
@@ -821,14 +858,13 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('created\nsuspended\ncreated\n')
   })
 
-  // Answering true for a pod still up would arm its overdue deadline again at once, forever.
   it('does not call asleep a running pod whose pairing is gone', async () => {
     const paired = new Set<string>()
     const pods = service(succeeding(), paired, (method) => empty[method])
     await pods.open({ ...input, noChat: true })
     paired.clear()
 
-    expect(await pods.sleepIdle('INFRA-1-devops')).toBe(false)
+    expect(await pods.sleepIdle('INFRA-1-devops')).toBe('kept')
   })
 
   it('never destroys a pod this Orca already had paired', async () => {

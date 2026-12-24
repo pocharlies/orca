@@ -4,6 +4,7 @@ import {
   type PodSessionReleaseRow
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
+import { updateEphemeralVmRuntimeStatus } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { suspendEphemeralVmRuntime } from '../../ephemeral-vm/runtime-service'
 import {
   PodAgentsAnswer,
@@ -35,13 +36,18 @@ export function isActiveWorker(dispatchStatus: string | undefined): boolean {
   return dispatchStatus === 'pending' || dispatchStatus === 'dispatched'
 }
 
+/** What k8s-suspend.sh prints when it failed with the pod already deleted (orca-pods). */
+const GONE_WITHOUT_COPY = /ya no está y su copia quedó pendiente/
+
 /** Suspends one pod if its Orca proves it idle; null when the pod is not up. */
 export async function releasePod(
   deps: PodSessionDeps,
   record: EphemeralVmRuntimeRecord | undefined,
   environment: string,
   /** Asleep for lack of use: idle chats do not hold it, and its disk stays. */
-  idle = false
+  idle = false,
+  /** Told why a pod that stays up does: its own work, or no answer from it. */
+  onKept?: (why: 'busy' | 'unreachable') => void
 ): Promise<PodSessionReleaseRow | null> {
   if (record?.status !== 'running' && record?.status !== 'suspend_failed') {
     return null
@@ -55,33 +61,57 @@ export async function releasePod(
     suspended: false,
     reason
   })
-  const active = await activity(deps, environment, idle).catch(
-    (error: unknown) => unreachable(environment, error).message
-  )
+  let why: 'busy' | 'unreachable' = 'busy'
+  const active = await activity(deps, environment, idle).catch((error: unknown) => {
+    why = 'unreachable'
+    return unreachable(environment, error).message
+  })
   if (active) {
+    onKept?.(why)
     return kept(active)
   }
   await notePodConversations(deps, record.id, environment)
   const { repoPath } = record
-  const recipe = record.recipe ?? (repoPath ? await deps.resolveRecipe(repoPath) : null)
+  const declared = repoPath ? await deps.resolveRecipe(repoPath) : null
+  // The record's copy of the recipe carries no time limits.
+  const recipe = record.recipe
+    ? { ...record.recipe, timeoutSeconds: declared?.timeoutSeconds }
+    : declared
   if (!repoPath || !recipe) {
     return kept('The pod has no recipe to suspend it with.')
   }
+  let stderr = ''
   const result = await suspendEphemeralVmRuntime({
     userDataPath: deps.userDataPath,
     repoPath,
     recipe,
     runtimeId: record.id,
-    ...(idle ? { idle } : {})
+    ...(idle ? { idle } : {}),
+    onStderr: (chunk) => {
+      stderr = `${stderr}${chunk}`.slice(-16_000)
+    }
   })
+  let pendingCopy: string | undefined
   if (!result.ok) {
-    return kept(withoutPairingOffer(result.error))
-  }
-  if (result.skipped) {
+    console.warn(
+      `[pod-sessions] suspend failed pod=${environment}`,
+      withoutPairingOffer(result.error),
+      withoutPairingOffer(stderr)
+    )
+    // Only the recipe can tell: a pod that merely does not answer may be alive and working.
+    if (!GONE_WITHOUT_COPY.test(stderr)) {
+      return kept(withoutPairingOffer(result.error))
+    }
+    pendingCopy = 'El pod se apagó sin copiar su disco: la copia quedó pendiente.'
+    updateEphemeralVmRuntimeStatus(deps.userDataPath, record.id, {
+      status: 'suspended',
+      lifecycleLastError: { error: pendingCopy }
+    })
+  } else if (result.skipped) {
     return kept('The recipe has no suspend step.')
   }
   deps.shellsEnded?.(record.id, idle)
-  return { environment, suspended: true }
+  return { environment, suspended: true, ...(pendingCopy ? { reason: pendingCopy } : {}) }
 }
 
 /** Why the pod must stay up; null only when its Orca listed everything and none of it was busy. */

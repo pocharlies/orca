@@ -15,7 +15,8 @@ function podOfWorkspace(worktreeId: string): { instanceId: string; role: string;
   const held = currentPodRoutes().find((route) => route.anchorWorktreeId === worktreeId)
   const role = held
     ? POD_SESSION_INSTANCE_ID.exec(held.instanceId)![2]
-    : process.env.ORCA_POD_CHAT_ROLE || 'cto'
+    : // The variable is for tests only: an installation leaves it unset.
+      process.env.ORCA_POD_CHAT_ROLE || 'cto'
   const key = createHash('sha256').update(worktreeId).digest('hex').slice(0, 12)
   return {
     instanceId: held?.instanceId ?? `WS-${Number.parseInt(key, 16)}-${role}`,

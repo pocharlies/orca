@@ -46,7 +46,16 @@ const services = new WeakMap<OrcaRuntimeService, PodSessionService>()
 export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
   let service = services.get(runtime)
   if (!service) {
-    const created = new PodSessionService(podSessionDeps(runtime))
+    const userData = getAppEnvironment().getPath('userData')
+    let redial = (): void => {}
+    const sleeper = new PodSleeper(userData, (id) => created.sleepIdle(id))
+    const created: PodSessionService = new PodSessionService({
+      ...podSessionDeps(runtime),
+      used: (id) => {
+        sleeper.touch(id)
+        redial()
+      }
+    })
     service = created
     services.set(runtime, service)
     // Only a person's terminal reaches a pod: the adapter refuses anyone else first.
@@ -56,13 +65,11 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
         .shellClosed(id)
         .catch((error: unknown) => console.warn('[pod-sessions] release failed', id, error))
     })
-    const userData = getAppEnvironment().getPath('userData')
     resumePodChats(userData, service)
     flushWaiting(userData, created)
     watchPodSleepSetting(() => flushWaiting(userData, created))
-    const sleeper = new PodSleeper(userData, (id) => created.sleepIdle(id))
     onPodTerminalUsed((id) => sleeper.touch(id))
-    watchPodTurns(sleeper)
+    redial = watchPodTurns(sleeper)
   }
   return service
 }

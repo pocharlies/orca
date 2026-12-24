@@ -12,10 +12,7 @@ import { subscribeToPod } from './pod-subscription'
 
 /** Follows the chats of the pods that are up: one that stops working frees an inference slot,
  *  and any change starts the pod's idle time over. */
-export function watchPodTurns(sleeper: PodSleeper): void {
-  if (!process.env.ORCA_ACTIVADOR_URL) {
-    return
-  }
+export function watchPodTurns(sleeper: PodSleeper): () => void {
   const streams = new Map<string, () => void>()
   const seen = new Map<unknown, unknown>()
   const unpaired = new Set<string>()
@@ -84,4 +81,6 @@ export function watchPodTurns(sleeper: PodSleeper): void {
   // Turned on or off while running: the deadlines are armed or dropped.
   watchPodSleepSetting(follow)
   follow()
+  // For a contact with a pod: dials again a status stream that dropped.
+  return follow
 }

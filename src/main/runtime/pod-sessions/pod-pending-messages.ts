@@ -159,11 +159,13 @@ export function retryCapacity(userDataPath: string, wake: (instanceId: string) =
   nudgeActivator()
 }
 
-/** Hands an awake pod its waiting messages, in order; what it does not take stays waiting. */
+/** Hands an awake pod its waiting messages, in order; what it does not take stays waiting.
+ *  True when the pod was handed any. */
 export async function deliverPending(
   deps: Pick<PodSessionDeps, 'userDataPath' | 'call'>,
   instanceId: string
-): Promise<void> {
+): Promise<boolean> {
+  let handed = false
   for (const held of listWaiting(deps.userDataPath)) {
     // Read, not cached: the wake that got us here may have just changed it.
     const pod = podRoutes(listEphemeralVmRuntimes(deps.userDataPath)).find(
@@ -186,12 +188,14 @@ export async function deliverPending(
         }
       )
       .then(refusalIn, refusalFrom)
+    handed = true
     const rest = listPending(deps.userDataPath).filter((entry) => entry.id !== held.id)
     write(
       deps.userDataPath,
       refused === undefined ? rest : trimRefused([...rest, { ...held, refused }])
     )
   }
+  return handed
 }
 
 const RefusedAnswer = lazyZodSchema(() =>

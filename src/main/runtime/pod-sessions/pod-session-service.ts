@@ -19,13 +19,14 @@ import { deliverPending } from './pod-pending-messages'
 import { discardPodChat, handOffPodChat, otherChats } from './pod-chat-handoff'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
-import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
+import { assertPodBranch, keepPodChats, placePod, showPodChats } from './pod-session-anchor'
 import { notePodConversations } from './pod-provider-sessions'
 import { ensurePod, resumeIfDown } from './pod-session-provision'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import { heldChat, isDown, podRecord } from './pod-session-records'
 import { podRows } from './pod-session-rows'
 import { releasePod } from './pod-session-release'
+import type { PodSleepOutcome } from './pod-sleeper'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
   /** A chat opened from a workspace stays in it, instead of in one made for the pod. */
@@ -52,6 +53,11 @@ export class PodSessionService {
   private readonly byQueue = new Set<string>()
 
   constructor(readonly deps: PodSessionDeps) {}
+
+  /** The one place a use of the pod is noted: its idle time starts over. */
+  used(id: string): void {
+    this.deps.used?.(id)
+  }
 
   open(input: PodSessionOpenInput): Promise<PodSessionOpenResult> {
     const id = `${input.ticket}-${input.role}`
@@ -94,7 +100,8 @@ export class PodSessionService {
   async release(ticket: string): Promise<PodSessionReleaseRow[]> {
     const ids = listEphemeralVmRuntimes(this.deps.userDataPath)
       .map((record) => record.id)
-      .filter((id) => POD_SESSION_INSTANCE_ID.exec(id)?.[1] === ticket)
+      // `WS-<n>` is a workspace's pod: the pattern would take it for a ticket.
+      .filter((id) => !id.startsWith('WS-') && POD_SESSION_INSTANCE_ID.exec(id)?.[1] === ticket)
     return (await Promise.all(ids.map((id) => this.releasing(id, () => this.retire(id))))).filter(
       (row) => row !== null
     )
@@ -146,6 +153,8 @@ export class PodSessionService {
       const before = this.record(id)
       const known = before?.agentSessionId
       const held = heldChat(before)
+      // Refused before the pod is woken for nothing.
+      assertPodBranch(before, input)
       const pod = await ensurePod(this.deps, id, input)
       // What waited for the pod goes before this open's own prompt.
       this.byQueue.delete(id)
@@ -162,6 +171,7 @@ export class PodSessionService {
       if (chat) {
         updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { agentSessionId: chat })
       }
+      this.used(id)
       return {
         environment: pod.environment,
         projectRoot: pod.projectRoot,
@@ -216,13 +226,17 @@ export class PodSessionService {
   }
 
   /** Nothing happened in the pod for the idle time: it sleeps unless its Orca says it is busy. */
-  sleepIdle(id: string): Promise<boolean> {
+  sleepIdle(id: string): Promise<PodSleepOutcome> {
     return this.releasing(id, async () => {
-      const row = await releasePod(this.deps, this.record(id), podNameFor(id), true)
+      let why: PodSleepOutcome = 'kept'
+      const record = this.record(id)
+      const row = await releasePod(this.deps, record, podNameFor(id), true, (kept) => {
+        why = kept
+      })
       if (row && !row.suspended) {
         console.log(`[pod-sessions] pod stays awake ${id}: ${row.reason}`)
       }
-      return row?.suspended ?? isDown(this.record(id))
+      return (row?.suspended ?? isDown(this.record(id))) ? 'slept' : why
     })
   }
 
@@ -247,10 +261,14 @@ export class PodSessionService {
 
   /** Resumes the pod if it is down and hands it whatever waited for it. */
   private async wakeNow(id: string): Promise<void> {
-    await resumeIfDown(this.deps, id, this.preparing)
-    await deliverPending(this.deps, id).catch((error: unknown) =>
-      console.warn('[pod-sessions] message still waiting', id, error)
-    )
+    try {
+      await resumeIfDown(this.deps, id, this.preparing)
+      await deliverPending(this.deps, id)
+        .then((delivered) => delivered && this.used(id))
+        .catch((error: unknown) => console.warn('[pod-sessions] message still waiting', id, error))
+    } finally {
+      this.byQueue.delete(id)
+    }
   }
 
   /** A chat opened again from history: its tab is shown at once and the pod brought up behind
@@ -260,6 +278,7 @@ export class PodSessionService {
     await keepPodChats(this.deps, id, [sessionId])
     void this.queued(id, async () => {
       await this.wakeNow(id)
+      this.used(id)
       await this.deps.call(podNameFor(id), 'agentSession.reveal', { sessionId }, CALL_TIMEOUT_MS)
     }).catch((error: unknown) => console.warn('[pod-sessions] chat not reopened', id, error))
   }

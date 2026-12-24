@@ -6,6 +6,7 @@ import {
   listEphemeralVmRuntimes,
   updateEphemeralVmRuntimeStatus
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import { listPodChatStarts } from './pod-chat-starts'
 import { PodWorktreeAnswer } from './pod-session-answers'
 import { podRecord } from './pod-session-records'
@@ -17,6 +18,18 @@ const CALL_TIMEOUT_MS = 30_000
 /** Every pod shares one bounded store, so one that names chats without end cannot fill it. */
 const MAX_POD_CHATS = 100
 
+/** A pod's shells show its branch: another workspace joins it only on that same one. */
+export function assertPodBranch(
+  record: EphemeralVmRuntimeRecord | undefined,
+  input: PodSessionOpenInput
+): void {
+  const prior = record?.podWorkspace
+  const another = input.anchorWorktreeId && input.anchorWorktreeId !== prior?.anchorWorktreeId
+  if (prior && another && input.branch !== prior.branch) {
+    throw new PodSessionError('pod_unreachable', 'The pod of this ticket is on another branch.')
+  }
+}
+
 /** Gives the pod its local workspace and returns why it could not hang from the parent. */
 export async function placePod(
   deps: PodSessionDeps,
@@ -27,11 +40,6 @@ export async function placePod(
 ): Promise<string | undefined> {
   const prior = podRecord(deps.userDataPath, id)?.podWorkspace
   const repo = await deps.showRepo(input.repo)
-  // A pod's shells show its branch: another workspace joins it only on that same one.
-  const another = input.anchorWorktreeId && input.anchorWorktreeId !== prior?.anchorWorktreeId
-  if (prior && another && input.branch !== prior.branch) {
-    throw new PodSessionError('pod_unreachable', 'The pod of this ticket is on another branch.')
-  }
   const branch = prior ? prior.branch : input.branch
   const podWorktreeId =
     prior?.podWorktreeId ??

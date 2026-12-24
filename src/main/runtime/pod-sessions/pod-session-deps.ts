@@ -34,6 +34,8 @@ export type PodSessionDeps = {
     hideChat(worktreeId: string, sessionId: string): Promise<void>
   }
   wait(ms: number): Promise<void>
+  /** Something a person or a caller did in the pod. */
+  used?: (instanceId: string) => void
   /** The pod was suspended: its shells ended with it; asleep for lack of use, they come back. */
   shellsEnded?(instanceId: string, idle: boolean): void
 }

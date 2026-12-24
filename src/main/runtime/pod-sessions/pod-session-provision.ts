@@ -47,9 +47,13 @@ function recipeError(pod: string, error: string, stderr: string): PodSessionErro
   const output = withoutPairingOffer(stderr)
   const code = classifyPodRecipeFailure(`${error}\n${output.slice(-4000)}`)
   console.warn(`[pod-sessions] recipe failed pod=${pod}`, withoutPairingOffer(error), output)
+  // The recipe would not wake from a copy that may be stale; nothing was touched.
+  const stale = /puede haber trabajo que solo está en su volumen/.test(output)
   return new PodSessionError(
     code,
-    RECIPE_FAILED[code] ??
+    (stale
+      ? 'El disco de este espacio está en un equipo que no responde y su copia no está al día: no se ha tocado nada. Avisa a quien administra Orca.'
+      : RECIPE_FAILED[code]) ??
       'Algo falló al preparar el pod. Si se repite, avisa a quien administra Orca: el detalle está en el log del servidor.'
   )
 }

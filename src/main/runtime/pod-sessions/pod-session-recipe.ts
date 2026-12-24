@@ -31,6 +31,7 @@ export async function resolvePodRecipe(projectPath: string): Promise<OrcaVmRecip
     suspend: join(POD_RECIPES_DIR, 'k8s-suspend.sh'),
     resume: join(POD_RECIPES_DIR, 'k8s-resume.sh'),
     destroy: join(POD_RECIPES_DIR, 'k8s-destroy.sh'),
-    timeoutSeconds: { create: 900, resume: 600, destroy: 900 }
+    // Suspend waits up to 3600 s for the disk copy.
+    timeoutSeconds: { create: 900, suspend: 4200, resume: 600, destroy: 900 }
   }
 }

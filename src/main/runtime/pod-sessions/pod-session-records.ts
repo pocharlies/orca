@@ -42,7 +42,7 @@ export function assertPodAccount(
   if (held && held !== account) {
     throw new PodSessionError(
       'pod_start_failed',
-      `This pod has the Jira account "${held}" and mounts no other.`
+      `This pod has the Jira account "${held}" and mounts no other; "${account}" was asked for.`
     )
   }
 }

@@ -28,11 +28,7 @@ export function podSleepAfterMs(): number {
   if (value === undefined || !/^\d{1,7}$/.test(value)) {
     return off(`ORCA_PODS_SLEEP_AFTER_SECONDS is not a number of seconds: ${value ?? 'missing'}`)
   }
-  const ms = Number(value) * 1000
-  if (ms > 0 && !process.env.ORCA_ACTIVADOR_URL) {
-    return off('ORCA_ACTIVADOR_URL is not set, so nothing would order a queued message out')
-  }
-  return ms
+  return Number(value) * 1000
 }
 
 /** Calls back when the setting changes: a ConfigMap update swaps a link in its folder. */
