@@ -194,9 +194,9 @@ export async function deliverPending(
   }
 }
 
-const RefusedAnswer = z
-  .looseObject({ ok: z.literal(false) })
-  .or(z.looseObject({ status: z.literal('refused') }))
+const RefusedAnswer = lazyZodSchema(() =>
+  z.looseObject({ ok: z.literal(false) }).or(z.looseObject({ status: z.literal('refused') }))
+)
 
 function refusalIn(answer: unknown): string | undefined {
   return RefusedAnswer.safeParse(answer).success ? JSON.stringify(answer).slice(0, 300) : undefined

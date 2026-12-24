@@ -165,7 +165,8 @@ export class RpcDispatcher {
         caller,
         params
       )
-      const podChat = await answerTicketPod(request, params, context, emit)
+      const asked = answerTicketPod(request, params, context, emit)
+      const podChat = asked instanceof Promise ? await asked : asked
       if (podChat.handled) {
         return
       }
@@ -235,7 +236,8 @@ export class RpcDispatcher {
       return desktopBrowser.result
     }
 
-    const podChat = await answerTicketPod(request, params, context)
+    const asked = answerTicketPod(request, params, context)
+    const podChat = asked instanceof Promise ? await asked : asked
     if (podChat.handled) {
       return podChat.result
     }

@@ -29,6 +29,7 @@ const PREPARING = 'repo::/preparing'
 let localPtys: string[] = []
 
 const call = (method: string, params: Record<string, unknown>, who: Partial<RpcContext>) =>
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
   answerTicketPod({ id: '1', method } as RpcRequest, params, {
     ...who,
     runtime: {
@@ -43,13 +44,17 @@ const person: Partial<RpcContext> = { caller: { kind: 'desktop' } }
 const others: Partial<RpcContext>[] = [
   { caller: { kind: 'local-cli' } },
   { caller: { kind: 'paired-device', deviceId: 'd', agent: true } },
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
   { caller: { kind: 'desktop' }, plugin: { id: 'p' } as never },
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
   { caller: { kind: 'desktop' }, callerScope: { kind: 'bot-share' } as never }
 ]
 
 describe('terminals on a ticket pod workspace', () => {
   beforeEach(() => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
     setAppEnvironment({ getPath: () => root } as never)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
     upsertEphemeralVmRuntime(root, {
       id: 'INFRA-1-devops',
       recipeId: 'k8s-pod',
@@ -93,6 +98,7 @@ describe('terminals on a ticket pod workspace', () => {
   })
 
   it('never passes this server folder for the pod one in a shared workspace', async () => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
     upsertEphemeralVmRuntime(root, {
       id: 'INFRA-2-qa',
       recipeId: 'k8s-pod',
@@ -112,6 +118,7 @@ describe('terminals on a ticket pod workspace', () => {
   })
 
   const runtimeOf = (worktreeId: string) =>
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
     ({
       showManagedWorktree: async () => ({ id: worktreeId, repoId: 'r' }),
       showRepo: async () => ({ id: 'r', path: recipeProject }),
@@ -142,8 +149,10 @@ describe('terminals on a ticket pod workspace', () => {
     const fresh = 'repo::/fresh'
     const read = () =>
       answerTicketPod(
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
         { id: '1', method: 'git.status' } as RpcRequest,
         { worktree: `id:${fresh}` },
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
         { ...person, runtime: runtimeOf(fresh) } as unknown as RpcContext
       )
     localPtys = []

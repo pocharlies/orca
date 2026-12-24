@@ -25,16 +25,33 @@ const FOLDER_METHODS = /^(?:files|git|github|gitlab|hostedReview)\.|^session\.ta
 // A person's shell on a pod's workspace starts in the pod; see the pod PTY provider.
 const SHELL_STARTS = new Set(['terminal.create', 'terminal.split', 'session.tabs.createTerminal'])
 
+// Calls a pod can have a say in. Any other goes on in the same tick: streams count on it.
+const POD_CALLS =
+  /^(?:agent|agentSession|terminal|session\.tabs|files|git|github|gitlab|hostedReview|worktree|orchestration)\./
+
+type TicketPodAnswer =
+  | { handled: false; emit?: (result: unknown) => void }
+  | { handled: true; result: unknown }
+
 /** A ticket pod's chat is answered by the Orca in its pod, never by this server.
  *  `emit` marks a streaming method. */
-export async function answerTicketPod(
+export function answerTicketPod(
   request: RpcRequest,
   params: unknown,
   context: RpcContext,
   emit?: (result: unknown) => void
-): Promise<
-  { handled: false; emit?: (result: unknown) => void } | { handled: true; result: unknown }
-> {
+): TicketPodAnswer | Promise<TicketPodAnswer> {
+  return POD_CALLS.test(request.method)
+    ? answerPodCall(request, params, context, emit)
+    : { handled: false }
+}
+
+async function answerPodCall(
+  request: RpcRequest,
+  params: unknown,
+  context: RpcContext,
+  emit?: (result: unknown) => void
+): Promise<TicketPodAnswer> {
   const { method } = request
   logPodChatCall(method, params, context)
   onPodShell(method, params, context)
@@ -184,17 +201,19 @@ async function workspaceIdOf(context: RpcContext, selector: string): Promise<str
 
 const FOLDER_REFUSED = 'Los archivos de este espacio están en su pod y aún no se ven aquí'
 
-/** Files, git and an agent in a terminal of a workspace that still waits for its pod. A
- *  person's shell is refused where it is born. */
+/** A person's files, git and agent in a terminal of a workspace that still waits for its pod.
+ *  Their shell is refused where it is born. */
 async function refuseOnUnstartedWorkspace(
   method: string,
   params: unknown,
   context: RpcContext
 ): Promise<void> {
+  // Only an Orca app shows them; anyone else's calls cost no workspace lookup.
+  if (!podTerminalCaller(context)) {
+    return
+  }
   const terminalLaunch =
-    method.startsWith('agent.launch') &&
-    field(params, 'surface') === 'terminal' &&
-    podTerminalCaller(context) !== null
+    method.startsWith('agent.launch') && field(params, 'surface') === 'terminal'
   const selector = terminalLaunch
     ? startSelector(method, params)
     : FOLDER_METHODS.test(method)

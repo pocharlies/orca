@@ -458,13 +458,13 @@
 1 src/main/emulator/simctl-simulator-devices.ts
 2 src/main/environment-doctor/environment-doctor-host.ts
 4 src/main/environment-providers/shell-recipe-driver.ts
-2 src/main/ephemeral-vm/failed-start-cleanup.ts
+4 src/main/ephemeral-vm/failed-start-cleanup.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 6 src/main/ephemeral-vm/owned-runtime-cleanup.ts
 2 src/main/ephemeral-vm/recipe-vm-asleep.ts
 4 src/main/ephemeral-vm/recipe-workspace-removal-wiring.ts
 2 src/main/ephemeral-vm/runtime-attachment.ts
-21 src/main/ephemeral-vm/runtime-provisioning-persistence.ts
-19 src/main/ephemeral-vm/runtime-service.ts
+22 src/main/ephemeral-vm/runtime-provisioning-persistence.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+20 src/main/ephemeral-vm/runtime-service.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 9 src/main/ephemeral-vm/runtime-ssh-cleanup.ts
 4 src/main/ephemeral-vm/workspace-removal.ts
 8 src/main/ephemeral-vm/workspace-resume.ts
@@ -597,6 +597,7 @@
 1 src/main/ipc/pty/provider/local-configure.ts
 1 src/main/ipc/pty/register-handlers.ts
 1 src/main/ipc/pty/register-headless-runtime.ts
+1 src/main/ipc/pty/runtime/spawn-preflight.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 1 src/main/ipc/pty/spawn/spawn-begin.ts
 1 src/main/ipc/pty/spawn/spawn-options-assembly.ts
 1 src/main/ipc/register-core-handlers/lazy-account-and-diagnostic-ipc-handlers.ts # diagnostics charge moved from direct registration; the module imports on first invoke, so mkdirSync never runs at boot
@@ -833,9 +834,10 @@
 4 src/main/orcad/host-lifecycle/managed-stop/orcad-managed-stop-request.ts
 3 src/main/orcad/host-lifecycle/managed-stop/orcad-stop-request-listener.ts
 5 src/main/orcad/host-lifecycle/orcad-lifecycle.ts
-3 src/main/orcad/host-runtime/orcad-entry.ts
+4 src/main/orcad/host-runtime/orcad-entry.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 5 src/main/orcad/host-runtime/orcad-host-adapters.ts
 2 src/main/orcad/host-runtime/orcad-runtime-rpc.ts
+1 src/main/orcad/host-runtime/orcad-schedulers.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 2 src/main/orcad/host-runtime/orcad-session-scanner-idle.ts
 1 src/main/orcad/host-runtime/orcad-speech-services.ts
 2 src/main/orcad/host-runtime/orcad-wsl-host-login-environment.ts
@@ -999,6 +1001,8 @@
 8 src/main/providers/local-pty/local-pty-shell-ready.ts
 6 src/main/providers/local-pty/local-pty-spawn.ts
 1 src/main/providers/local-pty/local-pty-termination.ts
+4 src/main/providers/pod-pty/pod-pty-provider.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+1 src/main/providers/pod-pty/pod-terminal-mappings.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 4 src/main/providers/shell-launch/macos/tcc-login-shell.ts
 12 src/main/providers/shell-launch/windows/powershell-executable.ts # sync pwsh search for the daemon PTY child, daemon-off explicit-7+ spawns and once-per-session PATH hydration; daemon-mode spawns, Auto and Settings use powershell-launch-async
 3 src/main/providers/shell-launch/windows/shell-args.ts
@@ -1140,22 +1144,29 @@
 1 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
-17 src/main/runtime/pod-sessions/pod-chat-handoff.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+21 src/main/runtime/pod-sessions/pod-chat-handoff.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+4 src/main/runtime/pod-sessions/pod-chat-history.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 3 src/main/runtime/pod-sessions/pod-chat-starts.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-2 src/main/runtime/pod-sessions/pod-provider-sessions.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-9 src/main/runtime/pod-sessions/pod-session-anchor.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs on a podSession RPC or after a pod changes, never at boot
+18 src/main/runtime/pod-sessions/pod-pending-messages.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+3 src/main/runtime/pod-sessions/pod-provider-sessions.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+10 src/main/runtime/pod-sessions/pod-session-anchor.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs on a podSession RPC or after a pod changes, never at boot
+16 src/main/runtime/pod-sessions/pod-session-provision.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 1 src/main/runtime/pod-sessions/pod-session-records.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only for ticket pod calls, never at boot
 2 src/main/runtime/pod-sessions/pod-session-release.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 1 src/main/runtime/pod-sessions/pod-session-routes.ts # INFRA-1884: the ephemeral VM store is synchronous by design; the routes are cached and read again only after a pod changes
-3 src/main/runtime/pod-sessions/pod-session-rows.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on podSession.list, never at boot
-18 src/main/runtime/pod-sessions/pod-session-service.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+7 src/main/runtime/pod-sessions/pod-session-rows.ts # INFRA-1884: the ephemeral VM store is synchronous by design; runs only on podSession.list, never at boot
+24 src/main/runtime/pod-sessions/pod-session-service.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+2 src/main/runtime/pod-sessions/pod-sleep-setting.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+3 src/main/runtime/pod-sessions/pod-sleeper.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+3 src/main/runtime/pod-sessions/pod-waiting-flush.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+6 src/main/runtime/pod-sessions/pod-workspace-gate.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 2 src/main/runtime/push/push-unregister-outbox.ts
 2 src/main/runtime/repositories/runtime-nested-repo-import.ts
 1 src/main/runtime/repositories/runtime-project-host-setup-controller.ts
 1 src/main/runtime/repositories/runtime-repository-issue-command.ts
 2 src/main/runtime/repositories/runtime-repository-registration-controller.ts
 1 src/main/runtime/repositories/runtime-repository-settings-controller.ts
-6 src/main/runtime/rpc/dispatch/ticket-pod-dispatch.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+13 src/main/runtime/rpc/dispatch/ticket-pod-dispatch.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 2 src/main/runtime/rpc/dispatcher.ts
 3 src/main/runtime/rpc/methods/accounts/usage-credentials.ts
 1 src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts
@@ -1163,6 +1174,7 @@
 1 src/main/runtime/rpc/methods/browser/browser-identity-rpc.ts
 15 src/main/runtime/rpc/methods/computer/computer.ts
 1 src/main/runtime/rpc/methods/google-files.ts
+1 src/main/runtime/rpc/methods/history/ai-vault.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 1 src/main/runtime/rpc/methods/host-management/environment-doctor.ts
 1 src/main/runtime/rpc/methods/host-management/host-capabilities.ts
 1 src/main/runtime/rpc/methods/host-management/managed-runtime-install.ts
@@ -1175,14 +1187,20 @@
 1 src/main/runtime/rpc/methods/orchestration/messaging/peer-mail-reply.ts # one savepoint around orchestration DB writes that were already synchronous, so an answer or notice and its mail commit together
 1 src/main/runtime/rpc/methods/orchestration/messaging/reply-method.ts # one savepoint around orchestration DB writes that were already synchronous, so an answer or notice and its mail commit together
 1 src/main/runtime/rpc/methods/orchestration/runs/runs.ts
-2 src/main/runtime/rpc/methods/pod-sessions/pod-chat-begin.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-5 src/main/runtime/rpc/methods/pod-sessions/pod-chat-forwarding.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-3 src/main/runtime/rpc/methods/pod-sessions/pod-chat-launch.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+3 src/main/runtime/rpc/methods/pod-sessions/pod-chat-begin.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+12 src/main/runtime/rpc/methods/pod-sessions/pod-chat-forwarding.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+4 src/main/runtime/rpc/methods/pod-sessions/pod-chat-launch.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 3 src/main/runtime/rpc/methods/pod-sessions/pod-chat-preparing-status.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-17 src/main/runtime/rpc/methods/pod-sessions/pod-chat-preparing.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-7 src/main/runtime/rpc/methods/pod-sessions/pod-chat-resume.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
-1 src/main/runtime/rpc/methods/pod-sessions/pod-sessions.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+21 src/main/runtime/rpc/methods/pod-sessions/pod-chat-preparing.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+1 src/main/runtime/rpc/methods/pod-sessions/pod-chat-queue.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+5 src/main/runtime/rpc/methods/pod-sessions/pod-chat-reopen.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+11 src/main/runtime/rpc/methods/pod-sessions/pod-chat-resume.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+1 src/main/runtime/rpc/methods/pod-sessions/pod-chat-undelivered.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+5 src/main/runtime/rpc/methods/pod-sessions/pod-chat-waking.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+13 src/main/runtime/rpc/methods/pod-sessions/pod-sessions.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
+3 src/main/runtime/rpc/methods/pod-sessions/pod-turn-watch.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 1 src/main/runtime/rpc/methods/terminal/session-terminal-scrollback.ts
+1 src/main/runtime/rpc/methods/workspaces/worktree-catalog-methods.ts # INFRA-1884: the VM and pod-chat stores are synchronous by design; small cached files, read on chat calls and pod changes
 5 src/main/runtime/rpc/server/network-source-policy-store.ts
 3 src/main/runtime/rpc/server/pairing/bot-share-device-store.ts # startup load hardens and sets aside a corrupt file once; per share change writeSecureFileAsync keeps only its renameSync
 11 src/main/runtime/rpc/server/pairing/device-registry-disk-merge.ts

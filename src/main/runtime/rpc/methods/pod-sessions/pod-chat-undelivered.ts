@@ -1,12 +1,15 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../../../shared/schema/lazy-zod-schema'
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
 import { listPending } from '../../../pod-sessions/pod-pending-messages'
 import { field } from '../../../pod-sessions/pod-session-routes'
 
-const Page = z.looseObject({
-  items: z.array(z.looseObject({ sequence: z.number() })),
-  hasNewer: z.literal(false)
-})
+const Page = lazyZodSchema(() =>
+  z.looseObject({
+    items: z.array(z.looseObject({ sequence: z.number() })),
+    hasNewer: z.literal(false)
+  })
+)
 
 /** The pod never took these, so only this server can say so in the chat: they are added to the
  *  newest page of its history, whether asked for or pushed. */

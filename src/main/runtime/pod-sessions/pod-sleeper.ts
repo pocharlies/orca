@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 import { podSleepAfterMs } from './pod-sleep-setting'
 
 // When each pod that is up was last seen busy. On disk, so a restart does not start the wait over.
-const IdleSince = z.record(z.string(), z.number())
+const IdleSince = lazyZodSchema(() => z.record(z.string(), z.number()))
 
 const MAX_TIMER_MS = 2 ** 31 - 1
 /** Every keystroke is an event; the deadline is not rewritten more often than this. */

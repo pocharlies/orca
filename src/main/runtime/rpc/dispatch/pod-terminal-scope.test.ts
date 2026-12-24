@@ -9,9 +9,11 @@ type Who = Partial<Pick<RpcContext, 'caller' | 'clientKind' | 'callerScope' | 'p
 function grantForLaterFrame(method: string, who: Who) {
   let frame = (): void => {}
   let seen: ReturnType<typeof podTerminalGrant> = null
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
   const context = {
     ...who,
     registerBinaryStreamHandler: (_id: number, handler: (data: never) => void) => {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
       frame = () => handler(undefined as never)
       return () => {}
     }
@@ -44,7 +46,9 @@ describe('pod terminal grant', () => {
       {},
       { caller: { kind: 'local-cli' } },
       { caller: { kind: 'paired-device', deviceId: 'd1', agent: true } },
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
       { caller: { kind: 'desktop' }, plugin: { id: 'p' } as never },
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
       { caller: { kind: 'desktop' }, callerScope: { kind: 'bot-share' } as never }
     ]
     for (const who of others) {

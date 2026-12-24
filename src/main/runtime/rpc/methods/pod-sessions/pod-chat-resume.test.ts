@@ -59,6 +59,7 @@ describe('resuming or forking a ticket pod chat', () => {
       { forkFrom: { sessionId: 'pod-chat' } },
       { resumeFrom: { providerSessionId: 'pod-conversation' } }
     ]) {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
       await expect(answerResumeOrFork(request as never, params, caller)).rejects.toThrow(
         'Only a person'
       )
