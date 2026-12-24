@@ -20,6 +20,8 @@ import {
 import { podTerminalCaller } from './pod-terminal-scope'
 import type { RpcContext, RpcRequest } from '../core'
 
+export { podScoped } from './pod-terminal-scope'
+
 // What reads or changes a workspace's folder: a pod's local one holds none of the ticket's work.
 const FOLDER_METHODS = /^(?:files|git|github|gitlab|hostedReview)\.|^session\.tabs\.openFile$/
 // A person's shell on a pod's workspace starts in the pod; see the pod PTY provider.

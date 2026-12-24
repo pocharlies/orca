@@ -1,6 +1,5 @@
 import { afterRequestWrites } from '../../persistence/request-write-scope'
-import { answerTicketPod } from './dispatch/ticket-pod-dispatch'
-import { podScoped } from './dispatch/pod-terminal-scope'
+import { answerTicketPod, podScoped } from './dispatch/ticket-pod-dispatch'
 import {
   isStreamingMethod,
   type RpcAnyMethodDeclaration,

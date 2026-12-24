@@ -48,7 +48,7 @@ function recipeError(pod: string, error: string, stderr: string): PodSessionErro
   const code = classifyPodRecipeFailure(`${error}\n${output.slice(-4000)}`)
   console.warn(`[pod-sessions] recipe failed pod=${pod}`, withoutPairingOffer(error), output)
   // The recipe would not wake from a copy that may be stale; nothing was touched.
-  const stale = /puede haber trabajo que solo está en su volumen/.test(output)
+  const stale = /puede haber trabajo que solo est\u00e1 en su volumen/.test(output)
   return new PodSessionError(
     code,
     (stale

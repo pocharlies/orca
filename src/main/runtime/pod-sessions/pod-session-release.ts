@@ -37,7 +37,7 @@ export function isActiveWorker(dispatchStatus: string | undefined): boolean {
 }
 
 /** What k8s-suspend.sh prints when it failed with the pod already deleted (orca-pods). */
-const GONE_WITHOUT_COPY = /ya no está y su copia quedó pendiente/
+const GONE_WITHOUT_COPY = /ya no est\u00e1 y su copia qued\u00f3 pendiente/
 
 /** Suspends one pod if its Orca proves it idle; null when the pod is not up. */
 export async function releasePod(
