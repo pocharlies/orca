@@ -18,7 +18,10 @@ const phone = { kind: 'paired-device' as const, deviceId: 'phone' }
 
 beforeEach(() => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only getPath is read
-  setAppEnvironment({ getPath: () => userData } as unknown as AppEnvironment)
+  setAppEnvironment({
+    getPath: () => userData,
+    isPackaged: () => false
+  } as unknown as AppEnvironment)
   upsertEphemeralVmRuntime(userData, {
     id: 'INFRA-1-devops',
     recipeId: 'k8s-pod',

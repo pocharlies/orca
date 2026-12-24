@@ -19,7 +19,7 @@ const at = (worktreeId: string, sessionId: string) =>
 describe('the pod of a new chat', () => {
   beforeAll(() => {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
-    setAppEnvironment({ getPath: () => root } as never)
+    setAppEnvironment({ getPath: () => root, isPackaged: () => false } as never)
     forgetPodRoutes()
   })
   afterAll(() => rmSync(root, { recursive: true, force: true }))

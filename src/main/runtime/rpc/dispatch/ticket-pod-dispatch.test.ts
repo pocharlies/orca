@@ -53,7 +53,7 @@ const others: Partial<RpcContext>[] = [
 describe('terminals on a ticket pod workspace', () => {
   beforeEach(() => {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
-    setAppEnvironment({ getPath: () => root } as never)
+    setAppEnvironment({ getPath: () => root, isPackaged: () => false } as never)
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test fake with only the members the code under test reads.
     upsertEphemeralVmRuntime(root, {
       id: 'INFRA-1-devops',
