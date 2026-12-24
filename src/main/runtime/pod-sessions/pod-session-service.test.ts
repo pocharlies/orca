@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import {
   listEphemeralVmRuntimes,
@@ -12,6 +12,7 @@ import { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { listPending, queuePending } from './pod-pending-messages'
 import { PodSessionService } from './pod-session-service'
+import { flushWaiting } from './pod-waiting-flush'
 import type { PodSessionDeps } from './pod-session-deps'
 
 const pairingCode = `orca://pair?code=${Buffer.from(
@@ -46,9 +47,33 @@ describe.skipIf(process.platform === 'win32')('ticket pod sessions', () => {
     chats = []
     sessions = []
     shown = new Set()
+    vi.stubEnv('ORCA_PODS_ENV', join(root, 'env.sh'))
+    vi.stubEnv('ORCA_ACTIVADOR_URL', 'http://127.0.0.1:1')
   })
 
-  afterEach(() => rmSync(root, { recursive: true, force: true }))
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  const sleepSetting = (seconds: number): void =>
+    writeFileSync(join(root, 'env.sh'), `ORCA_PODS_SLEEP_AFTER_SECONDS=${seconds}\n`)
+
+  const resumable = (): void =>
+    writeFileSync(
+      join(root, 'resume.sh'),
+      succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
+    )
+
+  const waiting = (id: string, since = 1) => ({
+    instanceId: 'INFRA-1-devops',
+    sessionId: 'chat-1',
+    id,
+    method: 'agent.send' as const,
+    params: { id: 'chat-1', text: id },
+    since,
+    person: false
+  })
 
   function service(
     create: string,
@@ -280,17 +305,9 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     )
     await pods.open({ ...input, noChat: true })
     await pods.release('INFRA-1')
-    const message = {
-      instanceId: 'INFRA-1-devops',
-      sessionId: 'chat-1',
-      id: 'request-1',
-      method: 'agent.send' as const,
-      params: { id: 'chat-1', text: 'hello' },
-      since: 1,
-      person: false
-    }
-    queuePending(root, message)
-    queuePending(root, message)
+    sleepSetting(7200)
+    queuePending(root, waiting('request-1'))
+    queuePending(root, waiting('request-1'))
 
     expect(await pods.wake('INFRA-1-devops', false)).toBe(false)
     expect(sent).toEqual([])
@@ -302,6 +319,138 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
 
     expect(sent).toEqual(['agent.send'])
     expect(listPending(root)).toEqual([])
+  })
+
+  it('wakes a sleeping pod at once for an automatic caller while the queue is off', async () => {
+    resumable()
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    const first = await pods.open(input)
+    await pods.release('INFRA-1')
+
+    expect(await pods.wake('INFRA-1-devops', false)).toBe(true)
+    expect(log()).toBe('created\nsuspended\nresumed\n')
+    await pods.release('INFRA-1')
+    // The same key and role give the same chat, also from a sleeping pod.
+    expect((await pods.open(input)).orcaSessionId).toBe(first.orcaSessionId)
+  })
+
+  it('delivers what waits when the queue is turned off', async () => {
+    resumable()
+    const sent: unknown[] = []
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (method === 'agent.send') {
+        sent.push(method)
+        return { status: 'accepted' }
+      }
+      return empty[method]
+    })
+    await pods.open({ ...input, noChat: true })
+    await pods.release('INFRA-1')
+    sleepSetting(7200)
+    queuePending(root, waiting('request-1'))
+
+    flushWaiting(root, pods)
+    await pods.release('INFRA-1')
+    expect(sent).toEqual([])
+    sleepSetting(0)
+    flushWaiting(root, pods)
+    await pods.release('INFRA-1')
+
+    expect(sent).toEqual(['agent.send'])
+    expect(listPending(root)).toEqual([])
+  })
+
+  it('drops a refused message with its reason and delivers the next one', async () => {
+    resumable()
+    const sent: unknown[] = []
+    let reached = false
+    const pods = service(succeeding(), new Set(), (method) => empty[method])
+    await pods.open({ ...input, noChat: true })
+    const answering = service(succeeding(), new Set(['orca-k8s-pod-infra-1-devops']), (method) => {
+      if (method !== 'agent.send') {
+        return empty[method]
+      }
+      if (!reached) {
+        reached = true
+        throw Object.assign(new PodSessionError('pod_unreachable', 'the chat is closed'), {
+          remoteCode: 'agent_unknown'
+        })
+      }
+      sent.push(method)
+      return { status: 'accepted' }
+    })
+    queuePending(root, waiting('request-1'))
+    queuePending(root, waiting('request-2', 2))
+
+    await answering.flush('INFRA-1-devops')
+
+    expect(sent).toEqual(['agent.send'])
+    expect(listPending(root)).toMatchObject([{ id: 'request-1', refused: 'the chat is closed' }])
+  })
+
+  it('keeps a message the pod could not be reached for', async () => {
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (method === 'agent.send') {
+        throw new Error('socket closed')
+      }
+      return empty[method]
+    })
+    await pods.open({ ...input, noChat: true })
+    queuePending(root, waiting('request-1'))
+
+    await pods.flush('INFRA-1-devops')
+
+    expect(listPending(root)).toEqual([waiting('request-1')])
+  })
+
+  it('hands a woken pod what waited before the prompt of the open', async () => {
+    resumable()
+    const sent: string[] = []
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (method === 'agent.send' || method === 'agent.launch') {
+        sent.push(method)
+      }
+      return method === 'agent.send' ? { status: 'accepted' } : empty[method]
+    })
+    await pods.open(input)
+    await pods.release('INFRA-1')
+    sleepSetting(7200)
+    queuePending(root, waiting('request-1'))
+
+    // The pod lost that chat, so this open launches another with its prompt.
+    sessions.length = 0
+    chats.length = 0
+    await pods.open({ ...input, prompt: 'next' })
+
+    expect(sent).toEqual(['agent.launch', 'agent.send', 'agent.launch'])
+  })
+
+  it.each([
+    ['an idle chat', 'done', [], true],
+    ['a working chat', 'working', [], false],
+    ['a chat waiting on the person', 'blocked', [], false],
+    ['an open terminal', 'done', [{ handle: 'shell' }], false]
+  ])('lets a pod with %s sleep for lack of use: %#', async (_case, state, terminals, slept) => {
+    let opened = false
+    const pods = service(succeeding(), new Set(), (method) =>
+      !opened
+        ? undefined
+        : method === 'agent.list'
+          ? { agents: [{ orcaSessionId: 'chat-1', kind: 'chat', state }], truncated: false }
+          : method === 'terminal.list'
+            ? { terminals, truncated: false }
+            : empty[method]
+    )
+    await pods.open(input)
+    writeFileSync(join(root, 'suspend.sh'), `cat >> ${join(root, 'payload')}`)
+    opened = true
+
+    expect(await pods.sleepIdle('INFRA-1-devops')).toBe(slept)
+
+    expect(existsSync(join(root, 'payload'))).toBe(slept)
+    if (slept) {
+      expect(JSON.parse(readFileSync(join(root, 'payload'), 'utf8'))).toMatchObject({ idle: true })
+    }
   })
 
   it('shows the chat on the anchor, and releases the pod when its last chat closes', async () => {

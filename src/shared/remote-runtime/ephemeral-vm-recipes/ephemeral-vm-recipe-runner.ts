@@ -76,7 +76,10 @@ export type EphemeralVmRecipeCleanupArgs = {
   spawnCommand?: typeof spawn
 }
 
-export type EphemeralVmRecipeLifecycleArgs = EphemeralVmRecipeCleanupArgs
+export type EphemeralVmRecipeLifecycleArgs = EphemeralVmRecipeCleanupArgs & {
+  /** A suspend for lack of use, so the environment may keep its disk. */
+  idle?: boolean
+}
 
 export type EphemeralVmRecipeCleanupResult = {
   ok: boolean

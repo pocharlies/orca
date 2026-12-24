@@ -17,12 +17,11 @@ import { AgentConversationRefusal } from '../../../agent-conversations/agent-con
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-owned/remote-owned-reads'
-import {
-  listPending,
-  nudgeActivator,
-  retryCapacity
-} from '../../../pod-sessions/pod-pending-messages'
+import { retryCapacity } from '../../../pod-sessions/pod-pending-messages'
+import { flushWaiting } from '../../../pod-sessions/pod-waiting-flush'
 import { resumePodChats } from '../../../pod-sessions/pod-chat-handoff'
+import { watchPodSleepSetting } from '../../../pod-sessions/pod-sleep-setting'
+import { PodSleeper } from '../../../pod-sessions/pod-sleeper'
 import {
   onPodTerminalClosed,
   podPtyProvider,
@@ -58,18 +57,9 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
     })
     const userData = getAppEnvironment().getPath('userData')
     resumePodChats(userData, service)
-    const pending = listPending(userData)
-    // A person's message never waits for the activator, also after a restart.
-    const people = pending.filter((held) => held.person && !held.capacity)
-    for (const id of new Set(people.map((held) => held.instanceId))) {
-      void created
-        .wake(id, true)
-        .catch((error: unknown) => console.warn('[pod-sessions] pod not woken', id, error))
-    }
-    if (pending.length > 0) {
-      nudgeActivator()
-    }
-    watchPodTurns()
+    flushWaiting(userData, created)
+    watchPodSleepSetting(() => flushWaiting(userData, created))
+    watchPodTurns(new PodSleeper(userData, (id) => created.sleepIdle(id)))
   }
   return service
 }

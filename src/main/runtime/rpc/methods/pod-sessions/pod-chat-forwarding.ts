@@ -23,6 +23,7 @@ import { queueForSleepingPod } from './pod-chat-queue'
 import { fingerprintForPod } from './pod-chat-create-fingerprint'
 import { podSessions } from './pod-sessions'
 import { subscribeToPod } from './pod-subscription'
+import { withUndelivered } from './pod-chat-undelivered'
 
 const CALL_TIMEOUT_MS = 60_000
 /** `agent.wait` answers when the turn ends. */
@@ -59,9 +60,8 @@ export async function answerFromPod(
 ): Promise<unknown> {
   if (
     route.kind === 'forward' &&
-    !isPersonsNewChat(context) &&
     context.callerScope?.kind !== 'bot-share' &&
-    podSessions(context.runtime).asleep(route.pod.instanceId)
+    podSessions(context.runtime).holds(route.pod.instanceId, isPersonsNewChat(context))
   ) {
     const queued = queueForSleepingPod(route, request, params, false)
     if (queued !== undefined) {
@@ -90,7 +90,10 @@ export async function answerFromPod(
       .closed(pod.instanceId, route.sessionId)
       .catch((error: unknown) => console.warn('[pod-sessions] release after close failed', error))
   }
-  return fromPod(pod, response.result)
+  const result = fromPod(pod, response.result)
+  return method === 'agentSession.history' && route.kind === 'forward'
+    ? withUndelivered(route.sessionId, result)
+    : result
 }
 
 /** Runs `onRelease` when the client unsubscribes or disconnects. */
@@ -134,7 +137,7 @@ export async function streamFromPod(
     pod.environment,
     method,
     toPod(pod, params),
-    (result) => emit(fromPod(pod, result)),
+    (result) => emit(withUndelivered(route.sessionId, fromPod(pod, result))),
     release
   )
 }

@@ -6,6 +6,7 @@ import {
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import { suspendEphemeralVmRuntime } from '../../ephemeral-vm/runtime-service'
 import {
+  PodAgentsAnswer,
   PodInspectionAnswer,
   PodListAnswer,
   PodTerminalsAnswer,
@@ -38,7 +39,9 @@ export function isActiveWorker(dispatchStatus: string | undefined): boolean {
 export async function releasePod(
   deps: PodSessionDeps,
   record: EphemeralVmRuntimeRecord | undefined,
-  environment: string
+  environment: string,
+  /** Asleep for lack of use: idle chats do not hold it, and its disk stays. */
+  idle = false
 ): Promise<PodSessionReleaseRow | null> {
   if (record?.status !== 'running' && record?.status !== 'suspend_failed') {
     return null
@@ -52,7 +55,7 @@ export async function releasePod(
     suspended: false,
     reason
   })
-  const active = await activity(deps, environment).catch(
+  const active = await activity(deps, environment, idle).catch(
     (error: unknown) => unreachable(environment, error).message
   )
   if (active) {
@@ -68,7 +71,8 @@ export async function releasePod(
     userDataPath: deps.userDataPath,
     repoPath,
     recipe,
-    runtimeId: record.id
+    runtimeId: record.id,
+    ...(idle ? { idle } : {})
   })
   if (!result.ok) {
     return kept(withoutPairingOffer(result.error))
@@ -81,17 +85,25 @@ export async function releasePod(
 }
 
 /** Why the pod must stay up; null only when its Orca listed everything and none of it was busy. */
-async function activity(deps: PodSessionDeps, environment: string): Promise<string | null> {
+async function activity(
+  deps: PodSessionDeps,
+  environment: string,
+  idle: boolean
+): Promise<string | null> {
   const ask = (method: string, params: unknown = {}): Promise<unknown> =>
     deps.call(environment, method, params, CALL_TIMEOUT_MS)
   const listed = PodListAnswer.parse(await ask('agent.list'))
   if (!Array.isArray(listed.agents) || listed.truncated !== false) {
     return 'The pod did not list all of its agents.'
   }
-  if (listed.agents.length > 0) {
-    return `${listed.agents.length} agents active.`
+  // Without the idle time, any open chat holds the pod.
+  const holding = idle
+    ? (PodAgentsAnswer.parse(listed).agents ?? []).filter((agent) => agent.state !== 'done')
+    : listed.agents
+  if (holding.length > 0) {
+    return `${holding.length} agents active.`
   }
-  const busy = await busyShells(ask)
+  const busy = idle ? await openShells(ask) : await busyShells(ask)
   if (busy > 0) {
     return `${busy} terminals active.`
   }
@@ -101,6 +113,11 @@ async function activity(deps: PodSessionDeps, environment: string): Promise<stri
   }
   const running = workers.filter((worker) => isActiveWorker(worker.dispatchStatus))
   return running.length > 0 ? `${running.length} workers active.` : null
+}
+
+/** An open terminal is use, whatever runs in it. */
+async function openShells(ask: (method: string) => Promise<unknown>): Promise<number> {
+  return PodTerminalsAnswer.parse(await ask('terminal.list')).terminals.length
 }
 
 /** A shell at its prompt holds nothing: every other one, or one the pod cannot prove idle, does. */

@@ -2,12 +2,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 import type { PodSessionDeps } from './pod-session-deps'
 import { podRoutes, renameWorkspace } from './pod-session-routes'
 
 const SEND_TIMEOUT_MS = 60_000
+const MAX_REFUSED = 50
+/** The codes that mean the pod was not reached, so the same message may go later. */
+const NOT_REACHED = /^(remote_runtime_|runtime_(?!error$)|relay_)|timeout/
 
 // A message for a sleeping pod's chat. It waits here, across restarts, until the pod is up.
 const PendingSchema = lazyZodSchema(() =>
@@ -24,7 +28,9 @@ const PendingSchema = lazyZodSchema(() =>
     /** A person wrote it: it wakes the pod itself and never waits for the activator's turn. */
     person: z.boolean(),
     /** The node had no room for the pod. */
-    capacity: z.boolean().optional()
+    capacity: z.boolean().optional(),
+    /** Why the pod would not take it: no longer waiting, kept to show it in the chat. */
+    refused: z.string().optional()
   })
 )
 
@@ -43,6 +49,10 @@ export function listPending(userDataPath: string): PodPendingMessage[] {
     }
     throw error
   }
+}
+
+export function listWaiting(userDataPath: string): PodPendingMessage[] {
+  return listPending(userDataPath).filter((held) => held.refused === undefined)
 }
 
 /** Synchronous, so no other call reads between the read and the write. */
@@ -67,7 +77,7 @@ export function pendingSummary(
   userDataPath: string,
   instanceId: string
 ): { since: number; count: number; reason: 'slot' | 'capacity' } | undefined {
-  const mine = listPending(userDataPath).filter((held) => held.instanceId === instanceId)
+  const mine = listWaiting(userDataPath).filter((held) => held.instanceId === instanceId)
   return mine.length === 0
     ? undefined
     : {
@@ -88,7 +98,7 @@ export function markCapacity(userDataPath: string, instanceId: string): void {
 /** Room opened on the node: a person's pods are tried again now, the rest return to the queue. */
 export function retryCapacity(userDataPath: string, wake: (instanceId: string) => void): void {
   const all = listPending(userDataPath)
-  if (all.some((held) => held.capacity)) {
+  if (all.some((held) => held.capacity && held.refused === undefined)) {
     write(
       userDataPath,
       all.map((held) => ({ ...held, capacity: undefined }))
@@ -104,7 +114,7 @@ export async function deliverPending(
   deps: Pick<PodSessionDeps, 'userDataPath' | 'call'>,
   instanceId: string
 ): Promise<void> {
-  for (const held of listPending(deps.userDataPath)) {
+  for (const held of listWaiting(deps.userDataPath)) {
     // Read, not cached: the wake that got us here may have just changed it.
     const pod = podRoutes(listEphemeralVmRuntimes(deps.userDataPath)).find(
       (route) => route.instanceId === instanceId
@@ -113,29 +123,49 @@ export async function deliverPending(
       continue
     }
     const params = renameWorkspace(held.params, pod.anchorWorktreeId, pod.podWorktreeId)
-    const answer = await deps.call(
-      pod.environment,
-      held.method,
-      // The fence the sender saw ended with the pod's last run.
-      held.method === 'agentSession.send' ? withoutFence(params) : params,
-      SEND_TIMEOUT_MS,
-      {
-        orchestrationRequestId: held.orchestrationRequestId,
-        orchestrationContractVersion: held.orchestrationContractVersion
-      }
-    )
-    const refused = z
-      .object({ ok: z.literal(false) })
-      .or(z.object({ status: z.literal('refused') }))
-      .safeParse(answer)
-    if (refused.success) {
-      throw new Error(`The pod refused a waiting message: ${JSON.stringify(answer)}`)
-    }
+    const refused = await deps
+      .call(
+        pod.environment,
+        held.method,
+        // The fence the sender saw ended with the pod's last run.
+        held.method === 'agentSession.send' ? withoutFence(params) : params,
+        SEND_TIMEOUT_MS,
+        {
+          orchestrationRequestId: held.orchestrationRequestId,
+          orchestrationContractVersion: held.orchestrationContractVersion
+        }
+      )
+      .then(refusalIn, refusalFrom)
+    const rest = listPending(deps.userDataPath).filter((entry) => entry.id !== held.id)
     write(
       deps.userDataPath,
-      listPending(deps.userDataPath).filter((entry) => entry.id !== held.id)
+      refused === undefined ? rest : [...trimRefused(rest), { ...held, refused }]
     )
   }
+}
+
+const RefusedAnswer = z
+  .looseObject({ ok: z.literal(false) })
+  .or(z.looseObject({ status: z.literal('refused') }))
+
+function refusalIn(answer: unknown): string | undefined {
+  return RefusedAnswer.safeParse(answer).success ? JSON.stringify(answer).slice(0, 300) : undefined
+}
+
+/** The pod answering with an error is a refusal; anything else is thrown, to be tried again. */
+function refusalFrom(error: unknown): string {
+  if (error instanceof PodSessionError && error.remoteCode && !NOT_REACHED.test(error.remoteCode)) {
+    return error.message.slice(0, 300)
+  }
+  throw error
+}
+
+function trimRefused(entries: PodPendingMessage[]): PodPendingMessage[] {
+  const excess = entries.filter((held) => held.refused !== undefined).length - MAX_REFUSED + 1
+  const dropped = new Set(
+    entries.filter((held) => held.refused !== undefined).slice(0, Math.max(0, excess))
+  )
+  return entries.filter((held) => !dropped.has(held))
 }
 
 function withoutFence(params: unknown): unknown {

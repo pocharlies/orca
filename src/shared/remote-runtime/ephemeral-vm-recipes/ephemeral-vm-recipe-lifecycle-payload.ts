@@ -14,6 +14,7 @@ export type EphemeralVmRecipeCleanupPayload = {
   workspaceId?: string
   workspaceName?: string
   recipeResult?: EphemeralVmRecipeResult
+  idle?: true
 }
 
 export function buildEphemeralVmRecipeCleanupPayload(args: {
@@ -29,6 +30,7 @@ export function buildEphemeralVmRecipeLifecyclePayload(args: {
   recipe: Pick<OrcaVmRecipe, 'id'>
   context: EphemeralVmRecipeContext
   recipeResult?: EphemeralVmRecipeResult
+  idle?: boolean
 }): EphemeralVmRecipeCleanupPayload {
   return {
     schemaVersion: 1,
@@ -38,7 +40,8 @@ export function buildEphemeralVmRecipeLifecyclePayload(args: {
     projectId: args.context.projectId,
     workspaceId: args.context.workspaceId,
     workspaceName: args.context.workspaceName,
-    ...(args.recipeResult ? { recipeResult: args.recipeResult } : {})
+    ...(args.recipeResult ? { recipeResult: args.recipeResult } : {}),
+    ...(args.idle ? { idle: true as const } : {})
   }
 }
 

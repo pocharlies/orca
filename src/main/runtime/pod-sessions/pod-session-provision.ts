@@ -15,6 +15,7 @@ import {
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
+import { markCapacity } from './pod-pending-messages'
 import type { PodSessionDeps } from './pod-session-deps'
 import {
   assertPodAccount,
@@ -53,6 +54,33 @@ export async function resumePod(
   }
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podReleased: false })
   return await connect(deps, podNameFor(id), resumed.runtime, true)
+}
+
+/** Resumes the pod if it is down; `preparing` shows it as busy meanwhile. */
+export async function resumeIfDown(
+  deps: PodSessionDeps,
+  id: string,
+  preparing: Set<string>
+): Promise<void> {
+  const record = podRecord(deps.userDataPath, id)
+  if (!record || !isDown(record) || !record.repoPath) {
+    return
+  }
+  const recipe = record.recipe ?? (await deps.resolveRecipe(record.repoPath))
+  if (!recipe) {
+    throw new PodSessionError('pod_repo_without_recipe', `${record.repoPath} has no pod recipe.`)
+  }
+  preparing.add(id)
+  try {
+    await resumePod(deps, id, record.repoPath, recipe)
+  } catch (error) {
+    if (error instanceof PodSessionError && error.code === 'pod_no_capacity') {
+      markCapacity(deps.userDataPath, id)
+    }
+    throw error
+  } finally {
+    preparing.delete(id)
+  }
 }
 
 /** The pod of this id, up: resumed if asleep, reused if it answers, otherwise provisioned. */

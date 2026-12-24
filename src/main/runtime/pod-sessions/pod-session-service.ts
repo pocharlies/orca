@@ -14,13 +14,14 @@ import {
   type PodSessionState
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
-import { deliverPending, markCapacity } from './pod-pending-messages'
+import { podSleepAfterMs } from './pod-sleep-setting'
+import { deliverPending } from './pod-pending-messages'
 import { discardPodChat, handOffPodChat, otherChats } from './pod-chat-handoff'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
 import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
 import { notePodConversations } from './pod-provider-sessions'
-import { ensurePod, resumePod } from './pod-session-provision'
+import { ensurePod, resumeIfDown } from './pod-session-provision'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
 import { heldChat, isDown, podRecord } from './pod-session-records'
 import { podRows } from './pod-session-rows'
@@ -144,6 +145,9 @@ export class PodSessionService {
       const known = before?.agentSessionId
       const held = heldChat(before)
       const pod = await ensurePod(this.deps, id, input)
+      // What waited for the pod goes before this open's own prompt.
+      this.byQueue.delete(id)
+      await deliverPending(this.deps, id)
       const session = input.noChat
         ? null
         : await ensurePodChat(this.deps, pod, input, known, this.launches)
@@ -187,17 +191,34 @@ export class PodSessionService {
     return this.releases.has(id) || isDown(this.record(id))
   }
 
-  /** The one door to a sleeping pod: a person opens it at once, waiting out a suspend; anyone
-   *  else gets `false` and waits for the activator. */
+  /** Whether what waits for this pod's chat must wait for the activator. */
+  holds(id: string, person: boolean): boolean {
+    return !person && this.asleep(id) && podSleepAfterMs() > 0
+  }
+
+  /** The one door to a sleeping pod: `false` when the caller waits for the activator. */
   async wake(id: string, person: boolean): Promise<boolean> {
-    if (!this.asleep(id)) {
-      return true
+    if (this.holds(id, person)) {
+      return false
     }
-    if (person) {
-      this.byQueue.delete(id)
-      await this.queued(id, () => this.wakeNow(id))
+    if (this.asleep(id)) {
+      await this.flush(id)
     }
-    return person
+    return true
+  }
+
+  /** Wakes the pod if it sleeps and hands it whatever waited for it. */
+  flush(id: string): Promise<void> {
+    this.byQueue.delete(id)
+    return this.queued(id, () => this.wakeNow(id))
+  }
+
+  /** Nothing happened in the pod for the idle time: it sleeps unless its Orca says it is busy. */
+  sleepIdle(id: string): Promise<boolean> {
+    return this.releasing(id, async () => {
+      const row = await releasePod(this.deps, this.record(id), podNameFor(id), true)
+      return row?.suspended ?? true
+    })
   }
 
   /** The activator's order: answers at once with the pod already counted as busy. */
@@ -221,32 +242,10 @@ export class PodSessionService {
 
   /** Resumes the pod if it is down and hands it whatever waited for it. */
   private async wakeNow(id: string): Promise<void> {
-    await this.resumeIfDown(id)
+    await resumeIfDown(this.deps, id, this.preparing)
     await deliverPending(this.deps, id).catch((error: unknown) =>
       console.warn('[pod-sessions] message still waiting', id, error)
     )
-  }
-
-  private async resumeIfDown(id: string): Promise<void> {
-    const record = this.record(id)
-    if (!record || !isDown(record) || !record.repoPath) {
-      return
-    }
-    const recipe = record.recipe ?? (await this.deps.resolveRecipe(record.repoPath))
-    if (!recipe) {
-      throw new PodSessionError('pod_repo_without_recipe', `${record.repoPath} has no pod recipe.`)
-    }
-    this.preparing.add(id)
-    try {
-      await resumePod(this.deps, id, record.repoPath, recipe)
-    } catch (error) {
-      if (error instanceof PodSessionError && error.code === 'pod_no_capacity') {
-        markCapacity(this.deps.userDataPath, id)
-      }
-      throw error
-    } finally {
-      this.preparing.delete(id)
-    }
   }
 
   /** A chat opened again from history: its tab is shown at once and the pod brought up behind

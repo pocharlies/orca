@@ -67,6 +67,8 @@ export type CleanupEphemeralVmRuntimeArgs = {
   signal?: AbortSignal
   onStdout?: (chunk: string) => void
   onStderr?: (chunk: string) => void
+  /** Suspend only: asleep for lack of use. */
+  idle?: boolean
 }
 
 export type CleanupEphemeralVmRuntimeResult =
@@ -218,6 +220,7 @@ export async function suspendEphemeralVmRuntime(
   const suspend = await new ShellRecipeDriver(args.recipe, args.repoPath).runSuspend({
     context: contextFromRuntime(args.repoPath, existing),
     recipeResult: existing.recipeResult,
+    ...(args.idle ? { idle: true } : {}),
     signal: args.signal,
     onStdout: args.onStdout,
     onStderr: args.onStderr

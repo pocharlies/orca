@@ -4,29 +4,42 @@ import {
   field,
   onPodRoutesChanged
 } from '../../../pod-sessions/pod-session-routes'
+import { watchPodSleepSetting } from '../../../pod-sessions/pod-sleep-setting'
+import type { PodSleeper } from '../../../pod-sessions/pod-sleeper'
 import { subscribeToPod } from './pod-subscription'
 
-/** Tells the activator when a pod's chat stops working, which frees an inference slot. */
-export function watchPodTurns(): void {
+/** Follows the chats of the pods that are up: one that stops working frees an inference slot,
+ *  and any change starts the pod's idle time over. */
+export function watchPodTurns(sleeper: PodSleeper): void {
   if (!process.env.ORCA_ACTIVADOR_URL) {
     return
   }
   const streams = new Map<string, () => void>()
-  const working = new Set<unknown>()
-  const note = (session: unknown): void => {
+  const seen = new Map<unknown, unknown>()
+  const note = (environment: string, session: unknown): void => {
     const id = field(session, 'sessionId')
-    if (field(session, 'status') === 'working') {
-      working.add(id)
-    } else if (working.delete(id)) {
+    const status = field(session, 'status')
+    if (id === undefined) {
+      return
+    }
+    const before = seen.get(id)
+    seen.set(id, status)
+    // A chat first seen is not a change, unless it is working.
+    if (before === status || (before === undefined && status !== 'working')) {
+      return
+    }
+    if (before === 'working') {
       nudgeActivator()
+    }
+    const pod = currentPodRoutes().find((route) => route.environment === environment)
+    if (pod) {
+      sleeper.touch(pod.instanceId)
     }
   }
   const follow = (): void => {
-    const live = new Set(
-      currentPodRoutes()
-        .filter((pod) => !pod.down)
-        .map((pod) => pod.environment)
-    )
+    const up = currentPodRoutes().filter((pod) => !pod.down)
+    sleeper.sync(up.map((pod) => pod.instanceId))
+    const live = new Set(up.map((pod) => pod.environment))
     for (const [environment, close] of streams) {
       if (!live.has(environment)) {
         streams.delete(environment)
@@ -42,7 +55,7 @@ export function watchPodTurns(): void {
           (event) => {
             const rows = field(event, 'sessions')
             for (const session of Array.isArray(rows) ? rows : [field(event, 'session')]) {
-              note(session)
+              note(environment, session)
             }
           },
           // Dropped here, so the next change to the pods dials it again.
@@ -53,5 +66,7 @@ export function watchPodTurns(): void {
     }
   }
   onPodRoutesChanged(follow)
+  // Turned on or off while running: the deadlines are armed or dropped.
+  watchPodSleepSetting(follow)
   follow()
 }
