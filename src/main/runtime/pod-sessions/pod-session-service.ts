@@ -1,14 +1,11 @@
 import type { PodSessionDeps } from './pod-session-deps'
 import type { z } from 'zod'
-import { getEphemeralVmRecipeResultConnection } from '../../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-recipes'
 import {
   listEphemeralVmRuntimes,
-  removeEphemeralVmRuntime,
   updateEphemeralVmRuntimeStatus
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import {
-  classifyPodRecipeFailure,
   POD_SESSION_INSTANCE_ID,
   PodSessionError,
   type PodSessionOpenResult,
@@ -16,21 +13,16 @@ import {
   type PodSessionRow
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
-import type { OrcaVmRecipe } from '../../../shared/workspace-setup/orca-yaml-hook-types'
-import {
-  cleanupEphemeralVmRuntime,
-  provisionEphemeralVmRuntime,
-  resumeEphemeralVmRuntime
-} from '../../ephemeral-vm/runtime-service'
 import { discardPodChat, handOffPodChat, otherChats } from './pod-chat-handoff'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
 import { keepPodChats, placePod, showPodChats } from './pod-session-anchor'
 import { notePodConversations } from './pod-provider-sessions'
+import { ensurePod, resumePod } from './pod-session-provision'
 import { forgetPodRoutes, podNameFor } from './pod-session-routes'
-import { assertPodAccount, heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
+import { heldChat, isDown, podRecord } from './pod-session-records'
 import { podRows } from './pod-session-rows'
-import { answers, releasePod, unreachable } from './pod-session-release'
+import { releasePod } from './pod-session-release'
 
 export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
   /** A chat opened from a workspace stays in it, instead of in one made for the pod. */
@@ -43,7 +35,6 @@ export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
 export type Pod = { environment: string; projectRoot: string; reused: boolean }
 
 const CALL_TIMEOUT_MS = 30_000
-const REPO_ADD_ATTEMPTS = 6
 
 export class PodSessionService {
   /** One at a time per pod, which is one per workspace: two callers never make two of anything. */
@@ -148,7 +139,7 @@ export class PodSessionService {
       const before = this.record(id)
       const known = before?.agentSessionId
       const held = heldChat(before)
-      const pod = await this.ensurePod(id, input)
+      const pod = await ensurePod(this.deps, id, input)
       const session = input.noChat
         ? null
         : await ensurePodChat(this.deps, pod, input, known, this.launches)
@@ -203,7 +194,7 @@ export class PodSessionService {
     }
     this.preparing.add(id)
     try {
-      await this.resume(id, record.repoPath, recipe)
+      await resumePod(this.deps, id, record.repoPath, recipe)
     } finally {
       this.preparing.delete(id)
     }
@@ -245,106 +236,5 @@ export class PodSessionService {
         await releasePod(this.deps, this.record(id), podNameFor(id))
       }
     })
-  }
-
-  private async resume(id: string, repoPath: string, recipe: OrcaVmRecipe): Promise<Pod> {
-    let stderr = ''
-    const resumed = await resumeEphemeralVmRuntime({
-      userDataPath: this.deps.userDataPath,
-      repoPath,
-      recipe,
-      runtimeId: id,
-      onStderr: (chunk) => {
-        stderr = `${stderr}${chunk}`.slice(-4000)
-      }
-    })
-    if (!resumed.ok) {
-      const detail = `${resumed.error}\n${stderr}`
-      throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
-    }
-    updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { podReleased: false })
-    return await this.connect(podNameFor(id), resumed.runtime, true)
-  }
-
-  private async ensurePod(id: string, input: PodSessionOpenInput): Promise<Pod> {
-    const { userDataPath } = this.deps
-    const repo = await this.deps.showRepo(input.repo)
-    const recipe = await this.deps.resolveRecipe(repo.path)
-    if (!recipe) {
-      throw new PodSessionError('pod_repo_without_recipe', `${repo.path} has no pod recipe.`)
-    }
-    const name = podNameFor(id)
-    const prior = this.record(id)
-    const paired = await this.deps.environments.has(name)
-    assertPodAccount(prior, input.jiraAccount)
-    const env = {
-      ORCA_PODS_JIRA_ROLE: input.role,
-      ORCA_PODS_JIRA_CUENTA: input.jiraAccount,
-      ...(input.commit ? { ORCA_REPO_COMMIT: input.commit } : {})
-    }
-    // Unpaired means destroyed outside this Orca, so there is nothing to resume.
-    if (isDown(prior) && paired) {
-      return await this.resume(id, repo.path, recipe)
-    }
-    // A refused suspend leaves the pod up, so it is reused like a running one.
-    const up = prior?.status === 'running' || prior?.status === 'suspend_failed'
-    if (prior && up && paired && (await answers(this.deps, name))) {
-      return { environment: name, projectRoot: projectRootOf(prior), reused: true }
-    }
-    const started = await provisionEphemeralVmRuntime({
-      userDataPath,
-      repoPath: repo.path,
-      repoId: repo.id,
-      recipe,
-      instanceId: id,
-      workspaceName: id,
-      ...(input.branch ? { branch: input.branch } : {}),
-      extraEnv: env
-    })
-    if (!started.ok) {
-      const detail = `${started.start.error}\n${started.start.stderr.slice(-4000)}`
-      // Only a pod this Orca never had is destroyed: an existing one may hold somebody's work.
-      if (!prior && !paired) {
-        await cleanupEphemeralVmRuntime({
-          userDataPath,
-          repoPath: repo.path,
-          recipe,
-          runtimeId: id
-        })
-          .then((cleaned) => cleaned.ok && removeEphemeralVmRuntime(userDataPath, id))
-          .catch(() => undefined)
-      }
-      throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
-    }
-    return await this.connect(name, started.runtime, false)
-  }
-
-  private async connect(
-    name: string,
-    runtime: EphemeralVmRuntimeRecord,
-    reused: boolean
-  ): Promise<Pod> {
-    const connection = runtime.recipeResult
-      ? getEphemeralVmRecipeResultConnection(runtime.recipeResult)
-      : null
-    if (connection?.type !== 'orca-server') {
-      throw new PodSessionError('pod_start_failed', 'The pod recipe gave no Orca server pairing.')
-    }
-    const environmentId = await this.deps.environments.pair(name, connection.pairingCode)
-    updateEphemeralVmRuntimeStatus(this.deps.userDataPath, runtime.id, {
-      runtimeEnvironmentId: environmentId
-    })
-    // A new server may miss the first call, so only that one is retried.
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        await this.deps.call(name, 'repo.add', { path: connection.projectRoot }, CALL_TIMEOUT_MS)
-        return { environment: name, projectRoot: connection.projectRoot, reused }
-      } catch (error) {
-        if (attempt >= REPO_ADD_ATTEMPTS) {
-          throw unreachable(name, error)
-        }
-        await this.deps.wait(5000)
-      }
-    }
   }
 }
