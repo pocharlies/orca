@@ -98,7 +98,7 @@ describe('RuntimeArtifactController.list', () => {
     const controller = new RuntimeArtifactController()
     controller.setService(
       service(async () => {
-        throw new SharingUnavailableOnHostError()
+        throw new SharingUnavailableOnHostError('artifacts')
       })
     )
     const result = await controller.list({})

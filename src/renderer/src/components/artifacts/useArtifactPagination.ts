@@ -133,7 +133,7 @@ export function useArtifactPagination(
 
   const loadMoreArtifacts = useCallback(async (): Promise<void> => {
     const cursor = currentPage?.nextCursor
-    if (!cursor || loadingCursor.current) {
+    if (!cursor || loading || loadingCursor.current) {
       return
     }
     const sequence = loadSequence.current
@@ -192,7 +192,7 @@ export function useArtifactPagination(
         setLoadingMore(false)
       }
     }
-  }, [identity, currentPage?.nextCursor, refreshAuth])
+  }, [identity, currentPage?.nextCursor, loading, refreshAuth])
 
   const removeArtifact = useCallback((identity: string, slug: string): void => {
     loadSequence.current += 1

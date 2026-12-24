@@ -8,12 +8,14 @@ export default function CommentMermaidBlock({
   content,
   className,
   pendingContent,
-  renderEnabled = true
+  renderEnabled = true,
+  drawnSource
 }: {
   content: string
   className?: string
   pendingContent?: React.ReactNode
   renderEnabled?: boolean
+  drawnSource?: React.ReactNode
 }): React.JSX.Element {
   const expand = useMermaidDiagramExpand()
   const renderImages = useContext(CommentMarkdownMermaidImagesContext)
@@ -33,6 +35,7 @@ export default function CommentMermaidBlock({
       pendingContent={pendingContent}
       renderEnabled={renderEnabled}
       renderImages={renderImages}
+      drawnSource={drawnSource}
       onExpand={expand}
     />
   )

@@ -82,7 +82,8 @@ const dialogContentVariants = cva('', {
   variants: {
     density: {
       default: '',
-      compact: 'gap-3.5 p-4'
+      compact: 'gap-3.5 p-4',
+      responsive: '[@media(max-height:460px)]:gap-2 [@media(max-height:460px)]:p-3'
     },
     surface: {
       default: '',
@@ -93,6 +94,9 @@ const dialogContentVariants = cva('', {
       panel: 'gap-0 p-0',
       /** `panel`, opaque: content scrolling under sticky headings (`bg-popover`) must not show through. */
       'opaque-panel': 'gap-0 bg-popover p-0',
+      /** The still frame shown until a lazy command palette takes its place. */
+      'palette-loading':
+        'block rounded-xl border-floating-border/70 p-0 data-[state=closed]:animate-none! data-[state=open]:animate-none!',
       /** Full window over the frosted scrim, keeping controls stationary with no scale bounce. */
       'media-canvas': `${MEDIA_SURFACE_CLASS} text-media-canvas-foreground`,
       /** Trust, consent and provenance decisions: host-owned tokens a plugin theme cannot restyle. */

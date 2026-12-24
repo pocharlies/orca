@@ -33,7 +33,7 @@ export class RuntimeArtifactController {
     const service = this.service
     if (!service) {
       if (!indexUrl) {
-        throw new SharingUnavailableOnHostError()
+        throw new SharingUnavailableOnHostError('artifacts')
       }
       return { status: 'ok', value: { artifacts: external } }
     }
@@ -94,7 +94,7 @@ export class RuntimeArtifactController {
 
   private requireService(): ArtifactCloudService {
     if (!this.service) {
-      throw new SharingUnavailableOnHostError()
+      throw new SharingUnavailableOnHostError('artifacts')
     }
     return this.service
   }

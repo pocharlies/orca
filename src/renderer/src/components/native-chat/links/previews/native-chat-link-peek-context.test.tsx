@@ -18,9 +18,7 @@ function webPreviewsIn(worktreeId: string | null): boolean {
   }
   render(
     <NativeChatLinkPeekProvider
-      fileLinkContext={
-        worktreeId ? { worktreeId, worktreePath: '/w', runtimeEnvironmentId: null } : null
-      }
+      fileLinkContext={worktreeId ? { worktreeId, runtimeEnvironmentId: null } : null}
     >
       <Probe />
     </NativeChatLinkPeekProvider>

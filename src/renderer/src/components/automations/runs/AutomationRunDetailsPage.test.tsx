@@ -40,6 +40,7 @@ it('draws run output without fetching the images it names', async () => {
       }}
       relativeNow={1}
       hostLabel="Host"
+      linkTarget={null}
       workspaceName={null}
       workspaceActionLabel={null}
       canRerun={false}

@@ -250,7 +250,7 @@ it("shares tied matches so wide catalogs don't hide another agent's models", () 
   expect(rows[0].model.id).toBe('gemini-0')
 })
 
-it("keeps the default agent's tied setups first in the launch menu", () => {
+it('keeps the default agent first among tied current setups and lists older releases last', () => {
   // Entries arrive default agent first, so Claude leads the ties.
   const entries = [
     catalog(
