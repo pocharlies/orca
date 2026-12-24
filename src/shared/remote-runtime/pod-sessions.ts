@@ -7,6 +7,7 @@ type PodSessionErrorCode =
   | 'pod_unreachable'
   | 'pod_caller_not_local'
   | 'pod_registry_full'
+  | 'pod_queue_full'
 
 /** A recipe's output can carry the pod's pairing offer, which would give control of its Orca. */
 export function withoutPairingOffer(text: string): string {

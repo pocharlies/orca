@@ -3,6 +3,11 @@ import {
   TERMINAL_MULTIPLEX_MAX_ACTIVE_STREAMS_PER_CONNECTION,
   TERMINAL_MULTIPLEX_STREAM_LIMIT_ERROR
 } from '../../../../../shared/terminal/stream/terminal-multiplex-flow-control'
+import {
+  auditPodTerminal,
+  podTerminalGrant
+} from '../../../../providers/pod-pty/pod-terminal-authority'
+import { isPodPtyId } from '../../../../providers/pod-pty/pod-terminal-mappings'
 import type {
   MultiplexSubscribeRequest,
   TerminalMultiplexConnection
@@ -19,6 +24,13 @@ function finalizeResolvedMultiplexPty(
     return null
   }
   if (state.closed) {
+    return null
+  }
+  // The frames name their handle, so the dispatcher's pod shell check never sees them.
+  if (isPodPtyId(leaf.ptyId) && !podTerminalGrant()) {
+    auditPodTerminal('refused', { ptyId: leaf.ptyId, reason: 'subscribe without a person' })
+    state.sendStreamError(request.streamId, 'pod_caller_not_local')
+    state.emit({ type: 'end', streamId: request.streamId })
     return null
   }
   // If another subscribe replaced this slot during await, detach the orphan or it silences the model responder (terminal-query-authority.md).

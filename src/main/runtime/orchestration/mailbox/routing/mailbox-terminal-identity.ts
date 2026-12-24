@@ -1,3 +1,4 @@
+import { isPodPtyId } from '../../../../providers/pod-pty/pod-terminal-mappings'
 import { OrcaRuntimeWithGetPtyRecordForPaneKey } from './terminal-pane-mail-routing'
 import type { OrchestrationMailboxTerminal } from './mailbox-owner'
 import type { RuntimePtyWorktreeRecord } from '../../../terminal/records/runtime-terminal-state-records'
@@ -12,6 +13,10 @@ export abstract class OrcaRuntimeWithMailboxTerminalIdentity extends OrcaRuntime
 
   /** The terminal orchestration points at its mail, whether or not a window pane shows it. */
   protected getOrchestrationMailboxTerminal(ptyId: string): OrchestrationMailboxTerminal | null {
+    // Mail is never typed into a pod's shell: the timer that types can carry a person's grant.
+    if (isPodPtyId(ptyId)) {
+      return null
+    }
     const pty = this.ptysById.get(ptyId)
     // Never issue here: a PTY awaiting its handle inventory gets mail once the exported handle is adopted.
     const handle = pty?.connected ? this.getTerminalHandleForPty(ptyId) : undefined
@@ -23,7 +28,9 @@ export abstract class OrcaRuntimeWithMailboxTerminalIdentity extends OrcaRuntime
   ): OrchestrationMailboxTerminal | null {
     try {
       const { pty } = this.getTerminalPtyForHandle(handle)
-      return pty.connected ? this.buildOrchestrationMailboxTerminal(handle, pty) : null
+      return pty.connected && !isPodPtyId(pty.ptyId)
+        ? this.buildOrchestrationMailboxTerminal(handle, pty)
+        : null
     } catch {
       return null
     }

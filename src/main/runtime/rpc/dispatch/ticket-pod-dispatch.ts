@@ -96,7 +96,7 @@ export async function answerTicketPod(
     typeof folder === 'string' &&
     !(method.startsWith('terminal.') && podTerminalCaller(context))
   ) {
-    await refuseOnPodWorkspace(context, folder)
+    await refuseOnPodWorkspace(context, method, folder)
   }
   const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
   if (tabs) {
@@ -154,7 +154,11 @@ function refuseOnPodShell(method: string, params: unknown, context: RpcContext):
   }
 }
 
-async function refuseOnPodWorkspace(context: RpcContext, selector: string): Promise<void> {
+async function refuseOnPodWorkspace(
+  context: RpcContext,
+  method: string,
+  selector: string
+): Promise<void> {
   // A selector this server cannot resolve is left to the method, which fails on it too.
   const id = selector.startsWith('id:')
     ? selector.slice('id:'.length)
@@ -162,7 +166,11 @@ async function refuseOnPodWorkspace(context: RpcContext, selector: string): Prom
         (worktree) => worktree.id,
         () => null
       )
-  if (currentPodRoutes().some((route) => route.podOnly && route.anchorWorktreeId === id)) {
+  const pod = currentPodRoutes().find((route) => route.podOnly && route.anchorWorktreeId === id)
+  if (pod) {
+    if (SHELL_STARTS.has(method)) {
+      auditPodTerminal('refused', { pod: pod.instanceId, reason: `${method} without a person` })
+    }
     throw new PodSessionError(
       'pod_unreachable',
       "This workspace stands for a ticket pod: its files and git are in the pod, not here, and can't be used from this app yet."

@@ -135,26 +135,15 @@ export async function ensurePod(
   return await connect(deps, name, started.runtime, false)
 }
 
-/** Provisioning writes the record anew, or drops it: the pod's chats and workspace stay ours. */
+/** A failed start may drop the record: the pod's chats and workspace stay ours. */
 function keepPodState(
   userDataPath: string,
   id: string,
   prior: EphemeralVmRuntimeRecord | undefined
 ): void {
-  if (!prior) {
-    return
-  }
-  if (!podRecord(userDataPath, id)) {
+  if (prior && !podRecord(userDataPath, id)) {
     upsertEphemeralVmRuntime(userDataPath, prior)
-    return
   }
-  const { podWorkspace, podChatIds, podProviderSessions, agentSessionId } = prior
-  updateEphemeralVmRuntimeStatus(userDataPath, id, {
-    ...(podWorkspace ? { podWorkspace } : {}),
-    ...(podChatIds ? { podChatIds } : {}),
-    ...(podProviderSessions ? { podProviderSessions } : {}),
-    ...(agentSessionId ? { agentSessionId } : {})
-  })
 }
 
 async function connect(

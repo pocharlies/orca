@@ -3,7 +3,7 @@ import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { IPtyProvider, PtySpawnOptions } from '../pty/provider-contract'
 import type { PtySpawnResult } from '../pty/spawn-result'
 import { PodPtySurface } from './pod-pty-surface'
-import { openPodShell, podCwd, type PodShellPlace } from './pod-terminal-shell'
+import { closePodShellsOf, openPodShell, podCwd, type PodShellPlace } from './pod-terminal-shell'
 import { auditPodTerminal, podTerminalGrant } from './pod-terminal-authority'
 import {
   isPodPtyId,
@@ -191,6 +191,15 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     this.gone(ptyId, {})
     if (mapping) {
       this.deps.closed(mapping.instanceId)
+    }
+  }
+
+  /** The workspace is being removed: its shells close whoever removes it, showing them nothing. */
+  async closeWorkspace(anchorWorktreeId: string): Promise<void> {
+    for (const { ptyId, instanceId } of await closePodShellsOf(this.deps, anchorWorktreeId)) {
+      auditPodTerminal('close', { pod: instanceId, ptyId, reason: 'workspace removed' })
+      this.gone(ptyId, {})
+      this.deps.closed(instanceId)
     }
   }
 

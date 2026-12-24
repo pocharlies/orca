@@ -1,3 +1,4 @@
+import { dropPending } from './pod-pending-messages'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { structuredAgentSessionCreateParams } from '../../../shared/agent-session/lifecycle/operations/structured-agent-session-create'
@@ -173,6 +174,7 @@ export async function discardPodChat(deps: PodSessionDeps, sessionId: string): P
     forgetPodRoutes()
   }
   savePodChatStart(deps.userDataPath, sessionId, null)
+  dropPending(deps.userDataPath, (held) => held.sessionId === sessionId)
   if (!otherChats(deps, sessionId, instanceId).any) {
     await releasePod(deps, podRecord(deps.userDataPath, instanceId), environment)
   }

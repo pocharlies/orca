@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { listPending, queuePending } from './pod-pending-messages'
+import { podRoutes } from './pod-session-routes'
 import { PodSessionService } from './pod-session-service'
 import { flushWaiting } from './pod-waiting-flush'
 import type { PodSessionDeps } from './pod-session-deps'
@@ -642,6 +643,32 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
       podChatIds: ['chat-1'],
       podWorkspace: { anchorWorktreeId: 'repo::/anchors/INFRA-1-devops' }
     })
+  })
+
+  it('keeps routing to a pod while it is being made again', async () => {
+    const paired = new Set<string>()
+    const pods = service(`mkdir -p during; cp ./*.json during/\n${succeeding()}`, paired)
+    await pods.open(input)
+    paired.clear()
+
+    await pods.open(input)
+
+    // A call with no route runs on this server: a pod's terminal would open as a shell here.
+    expect(podRoutes(listEphemeralVmRuntimes(join(root, 'during')))).toMatchObject([
+      { anchorWorktreeId: 'repo::/anchors/INFRA-1-devops', sessionIds: new Set(['chat-1']) }
+    ])
+  })
+
+  it('caps what waits for a sleeping chat and starts over an unreadable queue', () => {
+    for (let index = 0; index < 20; index++) {
+      queuePending(root, waiting(`held-${index}`))
+    }
+    expect(() => queuePending(root, waiting('one-more'))).toThrow(PodSessionError)
+
+    writeFileSync(join(root, 'pod-pending-messages.json'), '{"cut')
+
+    expect(listPending(root)).toEqual([])
+    expect(readdirSync(root).some((name) => name.includes('.unreadable-'))).toBe(true)
   })
 
   const fillRegistry = (): void => {

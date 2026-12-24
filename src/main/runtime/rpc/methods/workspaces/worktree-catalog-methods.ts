@@ -1,4 +1,6 @@
-import { defineMethod } from '../../core'
+import { currentPodRoutes } from '../../../pod-sessions/pod-session-routes'
+import { podTerminalCaller } from '../../dispatch/pod-terminal-scope'
+import { defineMethod, type RpcContext } from '../../core'
 import { readCallerStoreInstallationId } from '../../../hosts/platform-probe/host-descriptor'
 import { getCanonicalUserDataPath } from '../../../../persistence/loading-store/user-data-path'
 import {
@@ -22,6 +24,23 @@ import { teammateWorkspaceLists } from '../../../../bots/team-share/teammate-wor
 import { callerTabPerson } from '../../../../bots/team-share/teammate-rules'
 
 const worktreePsRowHashes = new WorktreeCatalogRowHashes()
+
+/** A pod shell's last lines are for a person only, as in `terminal.list`. */
+function withoutPodPreviews<T extends { worktrees: { worktreeId: string; preview: string }[] }>(
+  context: RpcContext,
+  result: T
+): T {
+  if (podTerminalCaller(context)) {
+    return result
+  }
+  const pods = new Set(currentPodRoutes().map((route) => route.anchorWorktreeId))
+  return {
+    ...result,
+    worktrees: result.worktrees.map((row) =>
+      pods.has(row.worktreeId) ? { ...row, preview: '' } : row
+    )
+  }
+}
 
 export const WORKTREE_CATALOG_METHODS = [
   defineMethod({
@@ -51,7 +70,10 @@ export const WORKTREE_CATALOG_METHODS = [
         context
       )
       // Before snapshotting, so a teammate's deltas are taken against their own rows.
-      const result = teammate ? teammate.psRows(listed, params.limit) : listed
+      const result = withoutPodPreviews(
+        context,
+        teammate ? teammate.psRows(listed, params.limit) : listed
+      )
       // Why: legacy callers keep exact activity; only snapshot pollers are coarsened.
       if (params.afterSnapshotId === undefined && params.acceptRowDelta !== true) {
         // One-shot reads (CLI) backfill uncached linked PRs for the next read; snapshot pollers don't.

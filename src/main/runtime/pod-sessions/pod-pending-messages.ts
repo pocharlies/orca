@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
@@ -10,6 +10,8 @@ import { podRoutes, renameWorkspace } from './pod-session-routes'
 
 const SEND_TIMEOUT_MS = 60_000
 const MAX_REFUSED = 50
+const MAX_WAITING_PER_CHAT = 20
+const MAX_WAITING = 200
 /** The codes that mean the pod was not reached, so the same message may go later. */
 const NOT_REACHED = /^(remote_runtime_|runtime_(?!error$)|relay_)|timeout/
 
@@ -47,8 +49,33 @@ export function listPending(userDataPath: string): PodPendingMessage[] {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       return []
     }
-    throw error
+    // Kept for whoever has to read it; the daemon starts and queues without it.
+    const aside = `${path(userDataPath)}.unreadable-${Date.now()}`
+    renameSync(path(userDataPath), aside)
+    console.warn('[pod-sessions] the waiting messages could not be read, kept in', aside, error)
+    return []
   }
+}
+
+/** Forgets what waits for a chat or a pod that is gone. */
+export function dropPending(
+  userDataPath: string,
+  gone: (held: PodPendingMessage) => boolean
+): void {
+  const all = listPending(userDataPath)
+  const rest = all.filter((held) => !gone(held))
+  if (rest.length < all.length) {
+    write(userDataPath, rest)
+  }
+}
+
+export function dropDestroyedPods(userDataPath: string): void {
+  const kept = new Set(
+    listEphemeralVmRuntimes(userDataPath)
+      .filter((record) => record.status !== 'cleaned')
+      .map((record) => record.id)
+  )
+  dropPending(userDataPath, (held) => !kept.has(held.instanceId))
 }
 
 export function listWaiting(userDataPath: string): PodPendingMessage[] {
@@ -64,6 +91,7 @@ function write(userDataPath: string, entries: readonly PodPendingMessage[]): voi
 export function queuePending(userDataPath: string, entry: PodPendingMessage): number {
   const all = listPending(userDataPath)
   if (!all.some((held) => held.id === entry.id)) {
+    assertQueueRoom(listWaiting(userDataPath), entry.sessionId)
     all.push(entry)
     write(userDataPath, all)
     nudgeActivator()
@@ -71,6 +99,21 @@ export function queuePending(userDataPath: string, entry: PodPendingMessage): nu
   return (
     all.filter((held) => held.sessionId === entry.sessionId).findIndex((h) => h.id === entry.id) + 1
   )
+}
+
+function assertQueueRoom(waiting: readonly PodPendingMessage[], sessionId: string): void {
+  if (waiting.filter((held) => held.sessionId === sessionId).length >= MAX_WAITING_PER_CHAT) {
+    throw new PodSessionError(
+      'pod_queue_full',
+      `This chat already has ${MAX_WAITING_PER_CHAT} messages waiting for its pod. Send it again once they are delivered.`
+    )
+  }
+  if (waiting.length >= MAX_WAITING) {
+    throw new PodSessionError(
+      'pod_queue_full',
+      `${MAX_WAITING} messages are already waiting for sleeping pods. Send it again once they are delivered.`
+    )
+  }
 }
 
 export function pendingSummary(

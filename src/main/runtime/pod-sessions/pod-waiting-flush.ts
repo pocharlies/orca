@@ -1,4 +1,4 @@
-import { listWaiting, nudgeActivator } from './pod-pending-messages'
+import { dropDestroyedPods, listWaiting, nudgeActivator } from './pod-pending-messages'
 import { podSleepAfterMs } from './pod-sleep-setting'
 
 /** At start, and when the queue is turned off: what the activator will not order out goes now. */
@@ -6,6 +6,7 @@ export function flushWaiting(
   userDataPath: string,
   pods: { flush(id: string): Promise<void> }
 ): void {
+  dropDestroyedPods(userDataPath)
   const waiting = listWaiting(userDataPath)
   const queueOn = podSleepAfterMs() > 0
   // A person's message never waits for the activator.

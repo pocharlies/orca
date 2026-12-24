@@ -69,3 +69,26 @@ export function podCwd(anchor: string, cwd: string | undefined, root: string): s
   }
   return relative ? posix.join(root, relative) : root
 }
+
+/** Closes in their pods the shells of one workspace; a sleeping pod has none left to close. */
+export async function closePodShellsOf(
+  deps: {
+    mappings: PodTerminalMappings
+    transport: PodTerminalTransport
+    target(instanceId: string): { environment: string; down: boolean } | undefined
+  },
+  anchorWorktreeId: string
+): Promise<PodTerminalMapping[]> {
+  const mine = deps.mappings
+    .list()
+    .filter((mapping) => mapping.anchorWorktreeId === anchorWorktreeId)
+  for (const { ptyId, instanceId, handle } of mine) {
+    const target = deps.target(instanceId)
+    if (handle && target && !target.down) {
+      await deps.transport
+        .call(target.environment, 'terminal.close', { terminal: handle })
+        .catch((error: unknown) => console.warn('[pod-terminal] shell not closed', ptyId, error))
+    }
+  }
+  return mine
+}

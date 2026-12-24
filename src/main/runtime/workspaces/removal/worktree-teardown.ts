@@ -1,3 +1,4 @@
+import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
 import type { IPtyProvider } from '../../../providers/pty/provider-contract'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import {
@@ -114,6 +115,13 @@ export async function killAllProcessesForWorktree(
     )
     return current
   }
+
+  // The sweeps below carry no person's grant, which closing a pod's shell asks for.
+  await settleBeforeDeadline(
+    sweeps.track(() => podPtyProvider().closeWorkspace(worktreeId)),
+    undefined,
+    deadline
+  )
 
   // Missing headless/newly-removed graph entries mean zero runtime PTYs; neither sentinel should block removal.
   const runtimeSweep = deps.runtime

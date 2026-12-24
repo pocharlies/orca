@@ -19,7 +19,9 @@ export function watchPodTurns(sleeper: PodSleeper): void {
   const note = (environment: string, session: unknown): void => {
     const id = field(session, 'sessionId')
     const status = field(session, 'status')
-    if (id === undefined) {
+    const pod = currentPodRoutes().find((route) => route.environment === environment)
+    // A pod speaks only for its own chats.
+    if (!pod || typeof id !== 'string' || !pod.sessionIds.has(id)) {
       return
     }
     const before = seen.get(id)
@@ -31,10 +33,7 @@ export function watchPodTurns(sleeper: PodSleeper): void {
     if (before === 'working') {
       nudgeActivator()
     }
-    const pod = currentPodRoutes().find((route) => route.environment === environment)
-    if (pod) {
-      sleeper.touch(pod.instanceId)
-    }
+    sleeper.touch(pod.instanceId)
   }
   const follow = (): void => {
     const up = currentPodRoutes().filter((pod) => !pod.down)
