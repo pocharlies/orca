@@ -7,6 +7,7 @@ import {
   auditPodTerminal,
   podTerminalGrant
 } from '../../../../providers/pod-pty/pod-terminal-authority'
+import { rejoinPodShell } from '../../../../providers/pod-pty/pod-pty-provider'
 import { isPodPtyId } from '../../../../providers/pod-pty/pod-terminal-mappings'
 import type {
   MultiplexSubscribeRequest,
@@ -32,6 +33,9 @@ function finalizeResolvedMultiplexPty(
     state.sendStreamError(request.streamId, 'pod_caller_not_local')
     state.emit({ type: 'end', streamId: request.streamId })
     return null
+  }
+  if (isPodPtyId(leaf.ptyId)) {
+    rejoinPodShell(leaf.ptyId)
   }
   // If another subscribe replaced this slot during await, detach the orphan or it silences the model responder (terminal-query-authority.md).
   state.detachStream(request.streamId, null)

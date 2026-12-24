@@ -56,8 +56,58 @@ export async function podShellAlive(
   }
 }
 
+/** The shells this server follows, one stream each, reconnected by what a person does next and
+ *  never by a timer. */
+export class PodShellStreams {
+  private readonly open = new Map<string, () => void>()
+
+  constructor(
+    private readonly transport: PodTerminalTransport,
+    private readonly on: {
+      data: (ptyId: string, data: string) => void
+      gone: (ptyId: string) => void
+      size: (ptyId: string) => { cols: number; rows: number } | undefined
+    }
+  ) {}
+
+  has(ptyId: string): boolean {
+    return this.open.has(ptyId)
+  }
+
+  drop(ptyId: string): void {
+    this.open.get(ptyId)?.()
+    this.open.delete(ptyId)
+  }
+
+  follow(mapping: PodTerminalMapping, environment: string): void {
+    const { ptyId } = mapping
+    if (this.open.has(ptyId) || !mapping.handle) {
+      return
+    }
+    const drop = (): void => this.drop(ptyId)
+    const size = this.on.size(ptyId) ?? { cols: 80, rows: 24 }
+    this.open.set(
+      ptyId,
+      followPodShell(this.transport, environment, mapping, size, {
+        data: (data) => this.on.data(ptyId, data),
+        ended: () => {
+          drop()
+          void podShellAlive(this.transport, environment, mapping)
+            .then((alive) => {
+              if (!alive) {
+                this.on.gone(ptyId)
+              }
+            })
+            .catch((error: unknown) => console.warn('[pod-terminal] state unknown', ptyId, error))
+        },
+        dropped: drop
+      })
+    )
+  }
+}
+
 /** One shell's output, read as text. The screen arrives first, then what it prints. */
-export function followPodShell(
+function followPodShell(
   transport: PodTerminalTransport,
   environment: string,
   mapping: PodTerminalMapping,

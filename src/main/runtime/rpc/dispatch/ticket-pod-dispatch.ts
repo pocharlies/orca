@@ -6,8 +6,11 @@ import {
   routePodCall,
   startSelector
 } from '../../pod-sessions/pod-session-routes'
-import { auditPodTerminal } from '../../../providers/pod-pty/pod-terminal-authority'
-import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
+import {
+  auditPodTerminal,
+  withPodTerminalGrant
+} from '../../../providers/pod-pty/pod-terminal-authority'
+import { podPtyProvider, rejoinPodShell } from '../../../providers/pod-pty/pod-pty-provider'
 import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
 import { podTerminalCaller } from './pod-terminal-scope'
 import type { RpcContext, RpcRequest } from '../core'
@@ -29,7 +32,7 @@ export async function answerTicketPod(
 > {
   const { method } = request
   logPodChatCall(method, params, context)
-  refuseOnPodShell(method, params, context)
+  onPodShell(method, params, context)
   // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
   if (emit && method === 'agentSession.subscribeStatus') {
     const forwarding = await import('../methods/pod-sessions/pod-chat-forwarding')
@@ -146,16 +149,23 @@ function logPodChatCall(method: string, params: unknown, context: RpcContext): v
 }
 
 /** A pod shell's handle answers only a person: what it shows can hold secrets. */
-function refuseOnPodShell(method: string, params: unknown, context: RpcContext): void {
+function onPodShell(method: string, params: unknown, context: RpcContext): void {
   const handle = method.startsWith('terminal.') ? field(params, 'terminal') : null
-  if (typeof handle !== 'string' || podTerminalCaller(context)) {
+  if (typeof handle !== 'string') {
     return
   }
   const ptyId = context.runtime.resolveLeafForHandle?.(handle)?.ptyId
-  if (ptyId && isPodPtyId(ptyId)) {
+  if (!ptyId || !isPodPtyId(ptyId)) {
+    return
+  }
+  const person = podTerminalCaller(context)
+  if (!person) {
     const reason = 'Only a person, from an Orca app, can use a ticket pod terminal.'
     auditPodTerminal('refused', { pod: podPtyProvider().podOf(ptyId), ptyId, reason })
     throw new PodSessionError('pod_caller_not_local', reason)
+  }
+  if (method === 'terminal.subscribe') {
+    withPodTerminalGrant(person, () => rejoinPodShell(ptyId))
   }
 }
 

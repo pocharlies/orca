@@ -11,7 +11,7 @@ import {
   type PodTerminalMappings
 } from './pod-terminal-mappings'
 import {
-  followPodShell,
+  PodShellStreams,
   podShellAlive,
   viewerId,
   type PodTerminalTransport
@@ -46,21 +46,36 @@ const Inspected = lazyZodSchema(() =>
 )
 
 const ASLEEP = '\r\n[El pod duerme: escribe para abrir un shell nuevo]\r\n'
+const REPLACED = '\r\n[El shell anterior ya no existe: este es nuevo]\r\n'
 const WAKING = '\r\n[El pod está encendiendo: lo que escribas ahora se descarta]\r\n'
 
 /** Shells that run in a ticket pod and look local to every client. Never starts a process here. */
 export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
-  private readonly streams = new Map<string, () => void>()
+  private readonly streams: PodShellStreams
   private readonly writes = new Map<string, Promise<void>>()
   private readonly waking = new Set<string>()
+  private readonly joining = new Set<string>()
   private readonly sizes = new Map<string, { cols: number; rows: number }>()
 
   constructor(private readonly deps: PodPtyDeps) {
     super(deps.mappings)
+    this.streams = new PodShellStreams(deps.transport, {
+      data: (id, data) => this.emitData({ id, data }),
+      gone: (id) => this.gone(id, {}),
+      size: (id) => this.sizes.get(id)
+    })
   }
 
   async spawn(opts: PtySpawnOptions): Promise<PtySpawnResult> {
     const ptyId = opts.sessionId ?? ''
+    // A restore nobody asked for, such as this server starting: the pane waits for a person and
+    // nothing is asked of the pod.
+    const held = podTerminalGrant() ? undefined : this.deps.mappings.get(ptyId)
+    if (held) {
+      return held.slept
+        ? this.asleep(ptyId)
+        : { id: ptyId, isReattach: true, incarnationId: held.incarnationId }
+    }
     this.authorize({ ptyId })
     if (
       opts.command ||
@@ -117,7 +132,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     const mapping = await openPodShell(this.deps, place, target)
     this.deps.used(mapping.instanceId)
     // After this returns, so the runtime knows the id before its first bytes.
-    setImmediate(() => this.follow(mapping, target.environment))
+    setImmediate(() => this.streams.follow(mapping, target.environment))
     return mapping
   }
 
@@ -139,6 +154,32 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     await this.createShell(slept, target)
   }
 
+  /** A person looks at a shell this server does not follow, as after a restart. */
+  async rejoin(ptyId: string): Promise<void> {
+    this.authorize({ ptyId })
+    const mapping = this.deps.mappings.get(ptyId)
+    const target = mapping && this.deps.target(mapping.instanceId)
+    // A sleeping pane is woken by typing in it, not by looking at it.
+    if (!mapping?.handle || !target || target.down) {
+      return
+    }
+    if (this.streams.has(ptyId) || this.joining.has(ptyId)) {
+      return
+    }
+    this.joining.add(ptyId)
+    try {
+      if (await podShellAlive(this.deps.transport, target.environment, mapping)) {
+        auditPodTerminal('attach', { pod: target.instanceId, ptyId })
+        this.streams.follow(mapping, target.environment)
+      } else {
+        this.emitData({ id: ptyId, data: REPLACED })
+        await this.createShell(mapping, target)
+      }
+    } finally {
+      this.joining.delete(ptyId)
+    }
+  }
+
   async attach(ptyId: string): Promise<PtySpawnResult> {
     this.authorize({ ptyId })
     if (this.deps.mappings.get(ptyId)?.slept) {
@@ -150,7 +191,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
       throw this.refuse('That terminal ended. Open a new one.', { ptyId })
     }
     auditPodTerminal('attach', { pod: target.instanceId, ptyId })
-    this.follow(mapping, target.environment)
+    this.streams.follow(mapping, target.environment)
     return { id: ptyId, isReattach: true, incarnationId: mapping.incarnationId }
   }
 
@@ -160,7 +201,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
       // Kept even asleep: the next shell opens at this size.
       this.sizes.set(ptyId, { cols, rows })
       const { mapping, target } = this.reach(ptyId)
-      this.follow(mapping, target.environment)
+      this.streams.follow(mapping, target.environment)
       void this.deps.transport
         .call(target.environment, 'terminal.updateViewport', {
           terminal: mapping.handle,
@@ -215,8 +256,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
         continue
       }
       const { handle: _handle, incarnationId: _incarnation, ...kept } = mapping
-      this.streams.get(mapping.ptyId)?.()
-      this.streams.delete(mapping.ptyId)
+      this.streams.drop(mapping.ptyId)
       this.writes.delete(mapping.ptyId)
       this.deps.mappings.save({ ...kept, slept: true })
       this.emitData({ id: mapping.ptyId, data: ASLEEP })
@@ -269,7 +309,7 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     }
     const { mapping, target } = this.reach(ptyId)
     this.deps.used(mapping.instanceId)
-    this.follow(mapping, target.environment)
+    this.streams.follow(mapping, target.environment)
     const send = async (): Promise<void> => {
       await this.deps.transport.call(target.environment, 'terminal.send', {
         terminal: mapping.handle,
@@ -294,41 +334,8 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
     }
   }
 
-  /** Reconnects on the next thing a person does, never on a timer. */
-  private follow(mapping: PodTerminalMapping, environment: string): void {
-    const { ptyId } = mapping
-    if (this.streams.has(ptyId) || !mapping.handle) {
-      return
-    }
-    const drop = (): void => {
-      this.streams.get(ptyId)?.()
-      this.streams.delete(ptyId)
-    }
-    const size = this.sizes.get(ptyId) ?? { cols: 80, rows: 24 }
-    this.streams.set(
-      ptyId,
-      followPodShell(this.deps.transport, environment, mapping, size, {
-        data: (data) => {
-          this.emitData({ id: ptyId, data })
-        },
-        ended: () => {
-          drop()
-          void podShellAlive(this.deps.transport, environment, mapping)
-            .then((alive) => {
-              if (!alive) {
-                this.gone(ptyId, {})
-              }
-            })
-            .catch((error: unknown) => console.warn('[pod-terminal] state unknown', ptyId, error))
-        },
-        dropped: drop
-      })
-    )
-  }
-
   private gone(ptyId: string, how: { hostLost?: true }): void {
-    this.streams.get(ptyId)?.()
-    this.streams.delete(ptyId)
+    this.streams.drop(ptyId)
     this.writes.delete(ptyId)
     this.sizes.delete(ptyId)
     this.deps.mappings.delete(ptyId)

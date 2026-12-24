@@ -97,6 +97,20 @@ describe('pod terminal', () => {
     expect(calls).toEqual([])
   })
 
+  it('keeps the shell across a restart of this server, and takes it up only for a person', async () => {
+    const before = harness()
+    const id = mintPodPtyId(ANCHOR)
+    await asPerson(() => open(before.adapter, id))
+    const after = harness([POD], before.folder)
+
+    await open(after.adapter, id, { isNewSession: false })
+    await expect(after.adapter.rejoin(id)).rejects.toThrow('Only a person')
+    expect(after.calls).toEqual([])
+    await asPerson(() => after.adapter.rejoin(id))
+
+    expect(after.calls.map((call) => call.method)).toEqual(['terminal.show'])
+  })
+
   it('refuses rather than start something elsewhere', async () => {
     const pods = harness([POD, { ...POD, instanceId: 'PRUEBA-2-qa' }])
     const { adapter, calls } = harness()

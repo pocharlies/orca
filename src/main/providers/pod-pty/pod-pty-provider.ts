@@ -155,3 +155,10 @@ export function podSpawnSessionId(
   }
   return mintPodPtyId(worktreeId)
 }
+
+/** Follows a shell again for the person now looking at it; the pane shows what it holds. */
+export function rejoinPodShell(ptyId: string): void {
+  void podPtyProvider()
+    .rejoin(ptyId)
+    .catch((error: unknown) => console.warn('[pod-terminal] not rejoined', ptyId, error))
+}
