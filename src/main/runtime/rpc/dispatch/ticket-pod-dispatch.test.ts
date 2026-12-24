@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import { upsertEphemeralVmRuntime } from '../../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { mintPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
+import { savePodChatStart } from '../../pod-sessions/pod-chat-starts'
 import { forgetPodRoutes } from '../../pod-sessions/pod-session-routes'
 import type { RpcContext, RpcRequest } from '../core'
 import { answerTicketPod } from './ticket-pod-dispatch'
@@ -15,12 +16,18 @@ const ANCHOR = 'repo::/anchor'
 const root = mkdtempSync(join(tmpdir(), 'pod-dispatch-'))
 const podPty = mintPodPtyId(ANCHOR)
 
+const SHARED = 'repo::/shared'
+const PREPARING = 'repo::/preparing'
+let localPtys: string[] = []
+
 const call = (method: string, params: Record<string, unknown>, who: Partial<RpcContext>) =>
   answerTicketPod({ id: '1', method } as RpcRequest, params, {
     ...who,
     runtime: {
       resolveLeafForHandle: () => ({ ptyId: podPty }),
-      showManagedWorktree: async () => ({ id: ANCHOR })
+      showManagedWorktree: async () => ({ id: ANCHOR }),
+      listTerminals: async () => ({ terminals: localPtys.map((ptyId) => ({ ptyId })) }),
+      getWorktreePs: async () => ({ worktrees: [] })
     }
   } as unknown as RpcContext)
 
@@ -71,7 +78,47 @@ describe('terminals on a ticket pod workspace', () => {
 
   it('keeps files and git of the workspace refused, even to a person', async () => {
     for (const method of ['files.read', 'git.status']) {
-      await expect(call(method, { worktree: `id:${ANCHOR}` }, person)).rejects.toThrow('ticket pod')
+      await expect(call(method, { worktree: `id:${ANCHOR}` }, person)).rejects.toThrow(
+        'están en su pod'
+      )
     }
+  })
+
+  it('never passes this server folder for the pod one in a shared workspace', async () => {
+    upsertEphemeralVmRuntime(root, {
+      id: 'INFRA-2-qa',
+      recipeId: 'k8s-pod',
+      status: 'running',
+      cleanupStatus: 'not_started',
+      createdAt: 1,
+      updatedAt: 1,
+      podWorkspace: { anchorWorktreeId: SHARED, podWorktreeId: 'pod::/repo' }
+    } as never)
+    forgetPodRoutes()
+    const read = () => call('files.read', { worktree: `id:${SHARED}` }, person)
+    localPtys = [mintPodPtyId(SHARED)]
+    await expect(read()).rejects.toThrow('están en su pod')
+    localPtys = ['pty-of-this-server']
+    await expect(read()).resolves.toMatchObject({ handled: false })
+    localPtys = []
+  })
+
+  it('opens no shell of this server while the first pod is being made', async () => {
+    savePodChatStart(root, 'chat-1', {
+      sessionId: 'chat-1',
+      instanceId: 'WS-1-qa',
+      role: 'qa',
+      repoId: 'repo',
+      worktreeId: PREPARING,
+      fingerprint: 'f',
+      createdAt: 1,
+      queued: []
+    })
+    for (const method of ['terminal.create', 'session.tabs.createTerminal']) {
+      await expect(call(method, { worktree: `id:${PREPARING}` }, person)).rejects.toThrow(
+        'se está preparando'
+      )
+    }
+    savePodChatStart(root, 'chat-1', null)
   })
 })

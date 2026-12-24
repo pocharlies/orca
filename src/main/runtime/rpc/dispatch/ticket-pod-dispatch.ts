@@ -4,8 +4,7 @@ import {
   field,
   isChatMethod,
   routePodCall,
-  startSelector,
-  type PodRoute
+  startSelector
 } from '../../pod-sessions/pod-session-routes'
 import { auditPodTerminal } from '../../../providers/pod-pty/pod-terminal-authority'
 import { podPtyProvider } from '../../../providers/pod-pty/pod-pty-provider'
@@ -66,6 +65,9 @@ export async function answerTicketPod(
   const tabs = method.startsWith('session.tabs.')
   // Anyone else's terminal on a pod's workspace is refused: the CLI, a plugin, an agent.
   const personsShell = SHELL_STARTS.has(method) && podTerminalCaller(context) !== null
+  if (personsShell) {
+    await refuseWhilePreparing(context, method, startSelector(method, params))
+  }
   // Built here so a shell can wake and release its pod even right after a restart.
   if (personsShell && currentPodRoutes().length > 0) {
     const { podSessions } = await import('../methods/pod-sessions/pod-sessions')
@@ -82,7 +84,9 @@ export async function answerTicketPod(
   if (!tabs && !folder && !unnamed && !isChatMethod(method)) {
     return { handled: false }
   }
-  const starting = tabs && (await import('../methods/pod-sessions/pod-chat-preparing'))
+  const starting =
+    (tabs || typeof folder === 'string') &&
+    (await import('../methods/pod-sessions/pod-chat-preparing'))
   if (currentPodRoutes().length === 0 && !(starting && starting.hasPodChatStarts())) {
     return { handled: false }
   }
@@ -155,26 +159,66 @@ function refuseOnPodShell(method: string, params: unknown, context: RpcContext):
   }
 }
 
-async function refuseOnPodWorkspace(
-  context: RpcContext,
-  method: string,
-  selector: string
-): Promise<void> {
+async function workspaceIdOf(context: RpcContext, selector: string): Promise<string | null> {
   // A selector this server cannot resolve is left to the method, which fails on it too.
-  const id = selector.startsWith('id:')
+  return selector.startsWith('id:')
     ? selector.slice('id:'.length)
     : await context.runtime.showManagedWorktree(selector, undefined, { matchFolders: true }).then(
         (worktree) => worktree.id,
         () => null
       )
-  const pod = currentPodRoutes().find((route) => route.anchorWorktreeId === id)
-  const folder = FOLDER_METHODS.test(method)
-  // A shared workspace starts things here as always; its folder is refused only while nothing
-  // local works in it, since its files would pass for the pod's.
-  if (!pod || (!pod.podOnly && (!folder || (await hasLocalSession(context, pod))))) {
+}
+
+/** The chats a workspace waits on while its first pod is made; no route leads to it yet. */
+async function preparingChats(worktreeId: string): Promise<string[]> {
+  const preparing = await import('../methods/pod-sessions/pod-chat-preparing')
+  return currentPodRoutes().some((route) => route.anchorWorktreeId === worktreeId)
+    ? []
+    : preparing.podChatsPreparingIn(worktreeId)
+}
+
+/** A person's shell goes to the workspace's pod: until there is one, none is opened here. */
+async function refuseWhilePreparing(
+  context: RpcContext,
+  method: string,
+  selector: string | null
+): Promise<void> {
+  const id = selector === null ? null : await workspaceIdOf(context, selector)
+  if (id !== null && (await preparingChats(id)).length > 0) {
+    const reason = `${method} while the pod is being prepared`
+    auditPodTerminal('refused', { reason })
+    throw new PodSessionError(
+      'pod_unreachable',
+      'El pod de este espacio se está preparando: abre la terminal cuando esté listo.'
+    )
+  }
+}
+
+async function refuseOnPodWorkspace(
+  context: RpcContext,
+  method: string,
+  selector: string
+): Promise<void> {
+  const id = await workspaceIdOf(context, selector)
+  if (id === null) {
     return
   }
-  if (SHELL_STARTS.has(method)) {
+  const pod = currentPodRoutes().find((route) => route.anchorWorktreeId === id)
+  const preparing = pod ? [] : await preparingChats(id)
+  const folder = FOLDER_METHODS.test(method)
+  if (!pod?.podOnly) {
+    // A shared workspace starts things here as always; its folder is refused only while nothing
+    // local works in it, since its files would pass for the pod's.
+    const chats = pod?.sessionIds ?? new Set(preparing)
+    if (
+      !folder ||
+      (!pod && preparing.length === 0) ||
+      (await hasLocalSession(context, id, chats))
+    ) {
+      return
+    }
+  }
+  if (pod && SHELL_STARTS.has(method)) {
     auditPodTerminal('refused', { pod: pod.instanceId, reason: `${method} without a person` })
   }
   throw new PodSessionError(
@@ -185,23 +229,21 @@ async function refuseOnPodWorkspace(
   )
 }
 
-async function hasLocalSession(context: RpcContext, pod: PodRoute): Promise<boolean> {
-  const { terminals } = await context.runtime.listTerminals(`id:${pod.anchorWorktreeId}`)
+async function hasLocalSession(
+  context: RpcContext,
+  worktreeId: string,
+  podChats: ReadonlySet<string>
+): Promise<boolean> {
+  const { terminals } = await context.runtime.listTerminals(`id:${worktreeId}`)
   if (terminals.some(({ ptyId }) => ptyId && !isPodPtyId(ptyId))) {
     return true
   }
-  const { worktrees } = await context.runtime.getWorktreePs(
-    10_000,
-    true,
-    false,
-    pod.anchorWorktreeId,
-    { includeSidebarHidden: true }
-  )
+  const { worktrees } = await context.runtime.getWorktreePs(10_000, true, false, worktreeId, {
+    includeSidebarHidden: true
+  })
   return worktrees.some(
     (worktree) =>
-      worktree.worktreeId === pod.anchorWorktreeId &&
-      worktree.agents.some(
-        ({ orcaSessionId }) => orcaSessionId && !pod.sessionIds.has(orcaSessionId)
-      )
+      worktree.worktreeId === worktreeId &&
+      worktree.agents.some(({ orcaSessionId }) => orcaSessionId && !podChats.has(orcaSessionId))
   )
 }

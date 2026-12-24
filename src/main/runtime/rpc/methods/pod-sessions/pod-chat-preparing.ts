@@ -34,6 +34,12 @@ export function hasPodChatStarts(): boolean {
   return listPodChatStarts(userData()).length > 0
 }
 
+export function podChatsPreparingIn(worktreeId: string): string[] {
+  return listPodChatStarts(userData())
+    .filter((start) => start.worktreeId === worktreeId && !start.cancelled)
+    .map((start) => start.sessionId)
+}
+
 /** Only a new chat a person opens from their app, in a project with a pod recipe, gets a pod. */
 async function answerCreate(method: string, params: unknown, context: RpcContext): Promise<Answer> {
   if (
