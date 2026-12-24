@@ -291,6 +291,19 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).toBe('retoma=1\nretoma=\n')
   })
 
+  it('keeps the record of a pod it already had, however many starts fail', async () => {
+    const paired = new Set<string>()
+    const pods = service(succeeding(), paired)
+    await pods.open({ ...input, noChat: true })
+    writeFileSync(join(root, 'create.sh'), 'exit 1')
+    paired.clear()
+
+    await expect(pods.open({ ...input, noChat: true })).rejects.toThrow()
+    await expect(pods.open({ ...input, noChat: true })).rejects.toThrow()
+
+    expect(listEphemeralVmRuntimes(root).map((record) => record.id)).toEqual(['INFRA-1-devops'])
+  })
+
   it('never opens a pod with another Jira account than its own', async () => {
     const pods = service(succeeding())
     await pods.open({ ...input, noChat: true })
@@ -593,6 +606,42 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     }
   })
 
+  it('takes the role variables from a pod born of a chat, and from no other', async () => {
+    const asked = join(root, 'persona')
+    const pods = service(
+      `echo "$ORCA_VM_INSTANCE_ID=$ORCA_PODS_SESION_PERSONA" >> ${asked}\n${succeeding()}`
+    )
+    const chat = (sessionId: string, instanceId: string) =>
+      savePodChatStart(root, sessionId, {
+        sessionId,
+        instanceId,
+        role: 'devops',
+        repoId: 'repo',
+        worktreeId: `repo::/${sessionId}`,
+        fingerprint: 'f',
+        createdAt: 1,
+        queued: []
+      })
+
+    chat('mine', 'WS-7-devops')
+    await pods.startChat('mine')
+    await pods.open(input)
+    // A ticket key that reads like a workspace pod gets nothing of one.
+    await pods.open({ ...input, ticket: 'WS-9' })
+    chat('in-ticket', 'INFRA-1-devops')
+    await pods.startChat('in-ticket')
+
+    expect(readFileSync(asked, 'utf8')).toBe('WS-7-devops=1\nINFRA-1-devops=\nWS-9-devops=\n')
+    const born = Object.fromEntries(
+      listEphemeralVmRuntimes(root).map((record) => [
+        record.id,
+        record.podWorkspace?.personSession ?? false
+      ])
+    )
+    expect(born).toEqual({ 'WS-7-devops': true, 'INFRA-1-devops': false, 'WS-9-devops': false })
+    expect(PodSessionOpenParams.safeParse({ ...input, personSession: true }).success).toBe(false)
+  })
+
   it('never destroys the pod that a failed or closed chat only joined', async () => {
     const paired = new Set<string>()
     const pods = service(succeeding(), paired)
@@ -698,7 +747,8 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
   it('keeps the pod of a failed start it could not clean up', async () => {
     const pods = service(succeeding())
     await pods.open(input)
-    writeFileSync(join(root, 'destroy.sh'), 'exit 1')
+    // Reads its input first: a script gone before it was written is an EPIPE in the test run.
+    writeFileSync(join(root, 'destroy.sh'), 'cat >/dev/null; exit 1')
 
     await cleanupFailedEphemeralVmStart(
       {

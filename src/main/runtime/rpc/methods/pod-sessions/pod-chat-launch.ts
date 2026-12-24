@@ -126,7 +126,10 @@ export async function answerPodLaunch(
       (launch.nativeChatDefault ?? isStructuredNativeChatDefaultFor(context.runtime, launch.agent)))
   // Without a replay key a retry would make a second workspace.
   const unkeyed = target.kind === 'create-worktree' && !operationId
-  if (launch.agent !== 'claude' || !chat || launch.reuseTerminal || launch.cwd || unkeyed) {
+  if (!chat || launch.reuseTerminal) {
+    throw new AgentLaunchSurfaceUnavailableError('En este proyecto los agentes se abren como chat')
+  }
+  if (launch.agent !== 'claude' || launch.cwd || unkeyed) {
     throw new AgentLaunchSurfaceUnavailableError(
       'Los chats de este proyecto se abren en un pod: solo chat de Claude, sin terminal.'
     )

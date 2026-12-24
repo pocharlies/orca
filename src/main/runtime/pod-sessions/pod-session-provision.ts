@@ -33,6 +33,8 @@ const REPO_ADD_ATTEMPTS = 6
 
 /** What a person reads when a recipe fails; the recipe's own output goes to the log. */
 const RECIPE_FAILED: Partial<Record<PodSessionError['code'], string>> = {
+  pod_size_over_max:
+    'El proyecto pide para su pod más de lo que admite esta instalación: avisa a quien administra Orca.',
   pod_no_capacity:
     'No hay sitio para otro pod ahora mismo: cierra otro espacio o espera a que se duerma.',
   pod_prerequisite_missing:
@@ -119,13 +121,17 @@ export async function ensurePod(
   const prior = podRecord(userDataPath, id)
   const paired = await deps.environments.has(name)
   assertPodAccount(prior, input.jiraAccount)
-  // A record with no result is a create this Orca was cut out of: it is taken up again, and the
-  // recipe removes what that create made if it fails this time.
-  const cut = prior !== undefined && !prior.recipeResult
+  // A record with no result and no workspace is a create this Orca was cut out of: it is taken up
+  // again, and the recipe removes what that create made if it fails this time.
+  const cut = prior !== undefined && !prior.recipeResult && !prior.podWorkspace
+  // A pod already known keeps how it was born; only a new one takes it from who is asking.
+  const person = prior?.podWorkspace ? prior.podWorkspace.personSession : input.personSession
   const env = {
     ...(cut ? { ORCA_PODS_RETOMA: '1' } : {}),
     ORCA_PODS_JIRA_ROLE: input.role,
     ORCA_PODS_JIRA_CUENTA: input.jiraAccount,
+    // Always set, so nothing inherited from this server's environment decides it.
+    ORCA_PODS_SESION_PERSONA: person ? '1' : '',
     ...(input.commit ? { ORCA_REPO_COMMIT: input.commit } : {})
   }
   // Unpaired means destroyed outside this Orca, so there is nothing to resume.

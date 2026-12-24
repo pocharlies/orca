@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { startBackendCore } from '../../backend/core-runtime'
 import { resolveUserDataPath } from './orcad-app-paths'
+import { configureRemoteRuntimeE2EEV2HostLatch } from '../../../shared/remote-runtime/e2ee/node/remote-runtime-e2ee-v2-host-latch'
 import { prepareOrcadCliLauncher } from '../serve-startup/orcad-cli-launcher'
 import { installOrcadHostAdapters, runOrcadQuitHandlers } from './orcad-host-adapters'
 import { prepareOrcadSecretStoreAndMigrate } from '../credentials/orcad-secret-store-startup'
@@ -18,6 +19,8 @@ export async function startOrcad(options: OrcadOptions = {}): Promise<OrcadHandl
   // Inherited terminal identity must not fence orcad’s CLI children to the launching desktop.
   stampRuntimeSourceEnv(process.env, null)
   const userDataPath = resolveUserDataPath()
+  // A host that once spoke E2EE v2 is not downgraded after a restart either.
+  configureRemoteRuntimeE2EEV2HostLatch(userDataPath)
   // Override inherited data roots so CLI-shared Codex homes resolve on this host.
   process.env.ORCA_USER_DATA_PATH = userDataPath
   return startBackendCore({

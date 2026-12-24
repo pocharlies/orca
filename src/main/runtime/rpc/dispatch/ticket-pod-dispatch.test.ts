@@ -4,19 +4,27 @@ import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import { upsertEphemeralVmRuntime } from '../../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import { withPodTerminalGrant } from '../../../providers/pod-pty/pod-terminal-authority'
 import { mintPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
+import type { OrcaRuntimeService } from '../../orca-runtime'
 import { savePodChatStart } from '../../pod-sessions/pod-chat-starts'
 import { forgetPodRoutes } from '../../pod-sessions/pod-session-routes'
+import { assertPersonsShellHasAPlace } from '../../pod-sessions/pod-workspace-gate'
 import type { RpcContext, RpcRequest } from '../core'
 import { answerTicketPod } from './ticket-pod-dispatch'
 
 vi.mock('../methods/pod-sessions/pod-sessions', () => ({ podSessions: () => ({}) }))
+vi.mock('../../pod-sessions/pod-session-recipe', async (original) => ({
+  ...(await original()),
+  resolvePodRecipe: async (path: string) => (path === '/recipe' ? {} : null)
+}))
 
 const ANCHOR = 'repo::/anchor'
 const root = mkdtempSync(join(tmpdir(), 'pod-dispatch-'))
 const podPty = mintPodPtyId(ANCHOR)
 
 const SHARED = 'repo::/shared'
+const recipeProject = '/recipe'
 const PREPARING = 'repo::/preparing'
 let localPtys: string[] = []
 
@@ -103,6 +111,18 @@ describe('terminals on a ticket pod workspace', () => {
     localPtys = []
   })
 
+  const runtimeOf = (worktreeId: string) =>
+    ({
+      showManagedWorktree: async () => ({ id: worktreeId, repoId: 'r' }),
+      showRepo: async () => ({ id: 'r', path: recipeProject }),
+      listTerminals: async () => ({ terminals: localPtys.map((ptyId) => ({ ptyId })) }),
+      getWorktreePs: async () => ({ worktrees: [] })
+    }) as unknown as OrcaRuntimeService
+  const shell = (worktreeId: string, spawn: object = {}) =>
+    withPodTerminalGrant({ caller: 'desktop', deviceId: null }, () =>
+      assertPersonsShellHasAPlace(runtimeOf(worktreeId), { worktreeId, ...spawn })
+    )
+
   it('opens no shell of this server while the first pod is being made', async () => {
     savePodChatStart(root, 'chat-1', {
       sessionId: 'chat-1',
@@ -114,11 +134,29 @@ describe('terminals on a ticket pod workspace', () => {
       createdAt: 1,
       queued: []
     })
-    for (const method of ['terminal.create', 'session.tabs.createTerminal']) {
-      await expect(call(method, { worktree: `id:${PREPARING}` }, person)).rejects.toThrow(
-        'se está preparando'
-      )
-    }
+    await expect(shell(PREPARING)).rejects.toThrow('se está preparando')
     savePodChatStart(root, 'chat-1', null)
+  })
+
+  it('starts and reads nothing here on a recipe workspace that has no pod yet', async () => {
+    const fresh = 'repo::/fresh'
+    const read = () =>
+      answerTicketPod(
+        { id: '1', method: 'git.status' } as RpcRequest,
+        { worktree: `id:${fresh}` },
+        { ...person, runtime: runtimeOf(fresh) } as unknown as RpcContext
+      )
+    localPtys = []
+    await expect(shell(fresh)).rejects.toThrow('Escribe primero en un chat')
+    await expect(shell(fresh, { launchAgent: 'claude' })).rejects.toThrow(
+      'los agentes se abren como chat'
+    )
+    await expect(read()).rejects.toThrow('están en su pod')
+    // An old pane coming back, and a workspace somebody already works in, stay as they were.
+    await expect(shell(fresh, { sessionId: 'old-pane' })).resolves.toBeUndefined()
+    localPtys = ['local-pty']
+    await expect(shell(fresh)).resolves.toBeUndefined()
+    await expect(read()).resolves.toMatchObject({ handled: false })
+    localPtys = []
   })
 })

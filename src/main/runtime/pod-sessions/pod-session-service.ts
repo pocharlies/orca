@@ -33,6 +33,8 @@ export type PodSessionOpenInput = z.infer<typeof PodSessionOpenParams> & {
   /** What the pod checks out, when the chat's workspace is not on the recipe's own branch. */
   branch?: string
   commit?: string
+  /** Born from a person's chat: its pod carries no role variables. No client can send this. */
+  personSession?: boolean
 }
 
 export type Pod = { environment: string; projectRoot: string; reused: boolean }
@@ -217,6 +219,9 @@ export class PodSessionService {
   sleepIdle(id: string): Promise<boolean> {
     return this.releasing(id, async () => {
       const row = await releasePod(this.deps, this.record(id), podNameFor(id), true)
+      if (row && !row.suspended) {
+        console.log(`[pod-sessions] pod stays awake ${id}: ${row.reason}`)
+      }
       return row?.suspended ?? isDown(this.record(id))
     })
   }

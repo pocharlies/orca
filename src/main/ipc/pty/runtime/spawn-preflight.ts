@@ -5,6 +5,7 @@ import { isValidTerminalTabId } from '../../../../shared/workspace-layout/termin
 import { isTerminalLeafId } from '../../../../shared/workspace-layout/stable-pane-id'
 import { getProvider } from '../provider/registry'
 import { podPtyProvider, podSpawnSessionId } from '../../../providers/pod-pty/pod-pty-provider'
+import { assertPersonsShellHasAPlace } from '../../../runtime/pod-sessions/pod-workspace-gate'
 import {
   isClaudeLaunchCommand,
   recoverFreshSpawnProviderRouting,
@@ -47,6 +48,9 @@ export async function prepareRuntimePtySpawn(
     if (admission) {
       await admission
     }
+  }
+  if (!ctx.preAdoptedStablePane && !args.connectionId) {
+    await assertPersonsShellHasAPlace(ctx.deps.runtime, args)
   }
   // SSH execution is rejected here; remaining preparation belongs to this machine.
   const podSessionId = podSpawnSessionId(args.worktreeId, args.sessionId, args.isNewSession)

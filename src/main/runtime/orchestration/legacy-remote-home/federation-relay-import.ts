@@ -72,7 +72,18 @@ export function importFederatedRelayItem(
     let progressUpdated = false
     let message = this.getMessageById(params.message.id)
     if (!message) {
-      message = this.insertMessage({ ...params.message, senderDispatchId: params.dispatchId })
+      // A pod keeps a thread only inside its own Dispatch: it must not answer in another's.
+      const party = `dispatch:${params.dispatchId}`
+      const ownMail = (id: string | undefined): string | undefined => {
+        const cited = id ? this.getMessageById(id) : undefined
+        return cited && (cited.from_handle === party || cited.to_handle === party) ? id : undefined
+      }
+      message = this.insertMessage({
+        ...params.message,
+        threadId: ownMail(params.message.threadId),
+        replyTo: ownMail(params.message.replyTo),
+        senderDispatchId: params.dispatchId
+      })
       // A worker's non-reply status to its Run home records a passive progress note instead of waking.
       // Older remote hosts send replies as status with threadId and no replyTo; preserve those as waking.
       if (message.type === 'status' && !params.message.replyTo && !params.message.threadId) {

@@ -50,7 +50,8 @@ export async function placePod(
       podWorktreeId,
       ...(branch ? { branch } : {}),
       jiraAccount: prior?.jiraAccount ?? input.jiraAccount,
-      ...((prior ? prior.podOnly : !input.anchorWorktreeId) ? { podOnly: true } : {})
+      ...((prior ? prior.podOnly : !input.anchorWorktreeId) ? { podOnly: true } : {}),
+      ...((prior ? prior.personSession : input.personSession) ? { personSession: true } : {})
     }
   })
   await keepPodChats(deps, id, chat ? [chat] : [])

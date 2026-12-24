@@ -59,7 +59,9 @@ const EphemeralVmPodWorkspaceSchema = lazyZodSchema(() =>
     /** The Jira account the pod was born with: the only one it ever mounts. */
     jiraAccount: z.string().min(1).optional(),
     /** The local workspace was made to stand for the pod and holds none of its work. */
-    podOnly: z.boolean().optional()
+    podOnly: z.boolean().optional(),
+    /** Born from a person's chat: it carries no role variables, however often it is made again. */
+    personSession: z.boolean().optional()
   })
 )
 

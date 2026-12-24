@@ -73,7 +73,9 @@ export async function handOffPodChat(
       jiraAccount: held?.jiraAccount ?? role,
       repo: `id:${repoId}`,
       noChat: true,
-      anchorWorktreeId: worktreeId
+      anchorWorktreeId: worktreeId,
+      // Only a person's chat comes this way; a ticket's pod that already exists stays a ticket's.
+      personSession: true
     })
     const podWorktreeId = podRecord(deps.userDataPath, instanceId)?.podWorkspace?.podWorktreeId
     const now = entry()

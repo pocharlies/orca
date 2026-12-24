@@ -391,6 +391,53 @@ describe('lifecycle reconciliation', () => {
     })
   })
 
+  it('lets a federated worker answer in its own threads and in no other', () => {
+    db = new OrchestrationDb(':memory:')
+    const task = db.createTask({ runId: 'run_legacy_local', spec: 'remote work' })
+    const { dispatch } = db.createStartingWorkerDispatch({
+      creator: { kind: 'system' },
+      maxDepth: Number.MAX_SAFE_INTEGER,
+      taskId: task.id,
+      startOptions: {},
+      federation: {
+        environmentId: 'environment-worker',
+        environmentName: 'worker',
+        peerFingerprint: 'peer-worker',
+        protocolVersion: 3
+      }
+    })
+    const mail = (to: string) =>
+      db!.insertMessage({
+        runId: 'run_legacy_local',
+        from: 'run:run_legacy_local',
+        to,
+        subject: 's'
+      }).id
+    const own = mail(`dispatch:${dispatch.id}`)
+    const others = mail('dispatch:ctx_other')
+    const relay = (sequence: number, cited: string) =>
+      db!.importFederatedRelayItem({
+        dispatchId: dispatch.id,
+        sequence,
+        message: {
+          id: `msg_relayed_${sequence}`,
+          runId: 'run_legacy_local',
+          from: `dispatch:${dispatch.id}`,
+          to: 'run:run_legacy_local',
+          subject: 'Re',
+          body: '',
+          type: 'status',
+          priority: 'normal',
+          threadId: cited,
+          replyTo: cited
+        },
+        lifecycle: { kind: 'none' }
+      }).message
+
+    expect(relay(1, own)).toMatchObject({ thread_id: own, reply_to: own })
+    expect(relay(2, others)).toMatchObject({ thread_id: null, reply_to: null })
+  })
+
   it('surfaces foreign-pane heartbeats without recording liveness, even with the assignee handle', () => {
     db = new OrchestrationDb(':memory:')
     const task = db.createTask({ runId: 'run_legacy_local', spec: 'work' })

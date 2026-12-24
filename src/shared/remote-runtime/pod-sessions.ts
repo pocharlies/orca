@@ -2,6 +2,7 @@ type PodSessionErrorCode =
   | 'pod_repo_without_recipe'
   | 'pod_role_without_jira_account'
   | 'pod_no_capacity'
+  | 'pod_size_over_max'
   | 'pod_start_failed'
   | 'pod_prerequisite_missing'
   | 'pod_unreachable'
@@ -37,6 +38,9 @@ export function classifyPodRecipeFailure(detail: string): PodSessionErrorCode {
   }
   if (/cuenta Jira|jira\.accounts|JIRA_CUENTA/i.test(detail)) {
     return 'pod_role_without_jira_account'
+  }
+  if (/el m\u00e1ximo de esta instalaci\u00f3n es/i.test(detail)) {
+    return 'pod_size_over_max'
   }
   // A full node: the recipe's own limits, or a pod no node took (its events can be empty).
   if (

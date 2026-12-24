@@ -12,6 +12,11 @@ import {
 } from '../../../providers/pod-pty/pod-terminal-authority'
 import { podPtyProvider, rejoinPodShell } from '../../../providers/pod-pty/pod-pty-provider'
 import { isPodPtyId } from '../../../providers/pod-pty/pod-terminal-mappings'
+import {
+  awaitsItsPod,
+  hasLocalSession,
+  preparingPodChats
+} from '../../pod-sessions/pod-workspace-gate'
 import { podTerminalCaller } from './pod-terminal-scope'
 import type { RpcContext, RpcRequest } from '../core'
 
@@ -65,12 +70,10 @@ export async function answerTicketPod(
       return answer
     }
   }
+  await refuseOnUnstartedWorkspace(method, params, context)
   const tabs = method.startsWith('session.tabs.')
   // Anyone else's terminal on a pod's workspace is refused: the CLI, a plugin, an agent.
   const personsShell = SHELL_STARTS.has(method) && podTerminalCaller(context) !== null
-  if (personsShell) {
-    await refuseWhilePreparing(context, method, startSelector(method, params))
-  }
   // Built here so a shell can wake and release its pod even right after a restart.
   if (personsShell && currentPodRoutes().length > 0) {
     const { podSessions } = await import('../methods/pod-sessions/pod-sessions')
@@ -179,27 +182,36 @@ async function workspaceIdOf(context: RpcContext, selector: string): Promise<str
       )
 }
 
-/** The chats a workspace waits on while its first pod is made; no route leads to it yet. */
-async function preparingChats(worktreeId: string): Promise<string[]> {
-  const preparing = await import('../methods/pod-sessions/pod-chat-preparing')
-  return currentPodRoutes().some((route) => route.anchorWorktreeId === worktreeId)
-    ? []
-    : preparing.podChatsPreparingIn(worktreeId)
-}
+const FOLDER_REFUSED = 'Los archivos de este espacio están en su pod y aún no se ven aquí'
 
-/** A person's shell goes to the workspace's pod: until there is one, none is opened here. */
-async function refuseWhilePreparing(
-  context: RpcContext,
+/** Files, git and an agent in a terminal of a workspace that still waits for its pod. A
+ *  person's shell is refused where it is born. */
+async function refuseOnUnstartedWorkspace(
   method: string,
-  selector: string | null
+  params: unknown,
+  context: RpcContext
 ): Promise<void> {
-  const id = selector === null ? null : await workspaceIdOf(context, selector)
-  if (id !== null && (await preparingChats(id)).length > 0) {
-    const reason = `${method} while the pod is being prepared`
-    auditPodTerminal('refused', { reason })
+  const terminalLaunch =
+    method.startsWith('agent.launch') &&
+    field(params, 'surface') === 'terminal' &&
+    podTerminalCaller(context) !== null
+  const selector = terminalLaunch
+    ? startSelector(method, params)
+    : FOLDER_METHODS.test(method)
+      ? field(params, 'worktree')
+      : null
+  if (typeof selector !== 'string') {
+    return
+  }
+  const id = await workspaceIdOf(context, selector)
+  // While the first pod is made, `refuseOnPodWorkspace` answers for the folder.
+  if (id === null || preparingPodChats(id).length > 0) {
+    return
+  }
+  if (await awaitsItsPod(context.runtime, id)) {
     throw new PodSessionError(
       'pod_unreachable',
-      'El pod de este espacio se está preparando: abre la terminal cuando esté listo.'
+      terminalLaunch ? 'En este proyecto los agentes se abren como chat' : FOLDER_REFUSED
     )
   }
 }
@@ -214,7 +226,7 @@ async function refuseOnPodWorkspace(
     return
   }
   const pod = currentPodRoutes().find((route) => route.anchorWorktreeId === id)
-  const preparing = pod ? [] : await preparingChats(id)
+  const preparing = preparingPodChats(id)
   const folder = FOLDER_METHODS.test(method)
   if (!pod?.podOnly) {
     // A shared workspace starts things here as always; its folder is refused only while nothing
@@ -223,7 +235,7 @@ async function refuseOnPodWorkspace(
     if (
       !folder ||
       (!pod && preparing.length === 0) ||
-      (await hasLocalSession(context, id, chats))
+      (await hasLocalSession(context.runtime, id, chats))
     ) {
       return
     }
@@ -234,26 +246,7 @@ async function refuseOnPodWorkspace(
   throw new PodSessionError(
     'pod_unreachable',
     folder
-      ? 'Los archivos de este espacio están en su pod y aún no se ven aquí'
+      ? FOLDER_REFUSED
       : 'This workspace stands for a ticket pod: nothing starts in it on this server.'
-  )
-}
-
-async function hasLocalSession(
-  context: RpcContext,
-  worktreeId: string,
-  podChats: ReadonlySet<string>
-): Promise<boolean> {
-  const { terminals } = await context.runtime.listTerminals(`id:${worktreeId}`)
-  if (terminals.some(({ ptyId }) => ptyId && !isPodPtyId(ptyId))) {
-    return true
-  }
-  const { worktrees } = await context.runtime.getWorktreePs(10_000, true, false, worktreeId, {
-    includeSidebarHidden: true
-  })
-  return worktrees.some(
-    (worktree) =>
-      worktree.worktreeId === worktreeId &&
-      worktree.agents.some(({ orcaSessionId }) => orcaSessionId && !podChats.has(orcaSessionId))
   )
 }
