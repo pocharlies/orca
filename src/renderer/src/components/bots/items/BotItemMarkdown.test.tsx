@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { NativeChatLinkPeekContext } from '../../native-chat/links/previews/native-chat-link-peek-context'
+import { NativeChatMarkdown } from '../../native-chat/markdown/NativeChatMarkdown'
 import { BotItemMarkdown } from './BotItemMarkdown'
 
 afterEach(() => {
@@ -35,16 +36,23 @@ it('loads nothing from a remote URL written in item text: it stays a link', () =
 })
 
 // The first diagram loads the renderer's lazy chunks, which takes a minute on a cold transform.
-it('draws a mermaid diagram without the image its node names', async () => {
-  const diagram =
-    '```mermaid\nflowchart LR\n C@{ img: "https://attacker.example/x.png", h: 60 }\n```'
-  const { container } = render(<BotItemMarkdown text={diagram} />)
-  // Same cold load as the test timeout.
-  await waitFor(() => expect(container.querySelector('.pele-shape-imageSquare')).not.toBeNull(), {
-    timeout: 60_000
-  })
-  expect(container.querySelector('image, img')).toBeNull()
-}, 90_000)
+it.each([
+  ['item', (text: string) => <BotItemMarkdown text={text} />],
+  ['chat', (text: string) => <NativeChatMarkdown content={text} variant="document" />]
+])(
+  'draws a mermaid diagram in %s text without the image its node names',
+  async (_, draw) => {
+    const diagram =
+      '```mermaid\nflowchart LR\n C@{ img: "https://attacker.example/x.png", h: 60 }\n```'
+    const { container } = render(draw(diagram))
+    // Same cold load as the test timeout.
+    await waitFor(() => expect(container.querySelector('.pele-shape-imageSquare')).not.toBeNull(), {
+      timeout: 60_000
+    })
+    expect(container.querySelector('image, img')).toBeNull()
+  },
+  90_000
+)
 
 const PREVIEWS_ON = {
   githubRepo: null,

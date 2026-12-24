@@ -64,6 +64,8 @@ export type MarkdownBlockContext = MarkdownInlineContext & {
   cards: readonly NativeChatDirectiveBotCard[]
   /** Null or undefined leaves the image a link. */
   renderImage?: (href: string, alt: string, width?: number) => ReactNode
+  /** True only where remote images auto-load; a diagram has no tap-to-load of its own. */
+  diagramImages: boolean
   renderVisual?: (directive: NativeChatVisualDirective, index: number) => ReactNode
   mermaidOccurrences: Map<string, number>
 }
@@ -78,7 +80,12 @@ function renderCode(node: Code, key: number, ctx: MarkdownBlockContext): ReactNo
     const occurrence = ctx.mermaidOccurrences.get(node.value) ?? 0
     ctx.mermaidOccurrences.set(node.value, occurrence + 1)
     return (
-      <MermaidDiagram key={`${node.value}:${occurrence}`} source={node.value} base={MERMAID_BASE} />
+      <MermaidDiagram
+        key={`${node.value}:${occurrence}`}
+        source={node.value}
+        base={MERMAID_BASE}
+        renderImages={ctx.diagramImages}
+      />
     )
   }
   return (

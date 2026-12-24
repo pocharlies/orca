@@ -30,10 +30,16 @@ import { pageMermaidRenderer } from './mermaid-page-renderer'
 export type MermaidDiagramProps = {
   source: string
   base: number
+  /** False leaves out the images the diagram names, so drawing it fetches nothing. */
+  renderImages: boolean
 }
 
 // Source is a JS string argument, never inline-script interpolation; labels are escaped by pele and the SVG is sanitized.
-export const MermaidDiagram = memo(function MermaidDiagram({ source, base }: MermaidDiagramProps) {
+export const MermaidDiagram = memo(function MermaidDiagram({
+  source,
+  base,
+  renderImages
+}: MermaidDiagramProps) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const hostRef = useRef<HostInstance>(null)
@@ -60,11 +66,11 @@ export const MermaidDiagram = memo(function MermaidDiagram({ source, base }: Mer
 
   const drawnSvg = useMemo(() => {
     try {
-      return renderer?.(source, idPrefix).svg ?? null
+      return renderer?.(source, idPrefix, { images: renderImages }).svg ?? null
     } catch {
       return null
     }
-  }, [idPrefix, renderer, source])
+  }, [idPrefix, renderImages, renderer, source])
   const failed = renderer === null ? failedSource === source : drawnSvg === null
 
   useLayoutEffect(() => {

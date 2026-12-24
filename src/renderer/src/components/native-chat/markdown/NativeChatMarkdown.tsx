@@ -340,7 +340,8 @@ export function NativeChatMarkdown({
   )
   return (
     <NativeChatMarkdownCodeBlockContext.Provider value={codeBlockContext}>
-      <CommentMarkdownMermaidImagesContext.Provider value={renderImages}>
+      {/* Why: a diagram would fetch its images on draw, with no "Load image" to ask first. */}
+      <CommentMarkdownMermaidImagesContext.Provider value={false}>
         <CommentMarkdownCarouselImageContext.Provider
           value={!renderImages ? false : renderNativeChatCarouselImage}
         >
