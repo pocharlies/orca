@@ -13,6 +13,9 @@ import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 
 // The history rows of pod chats, kept here: a sleeping or closed one is listed by nobody else.
 // Only these fields of a pod's row are kept: its paths and accounts must not reach this server.
+/** A pod's text is cut, not refused: a long one must not lose the row. */
+const podText = (max = 2000) => z.string().transform((text) => text.slice(0, max))
+
 const EntrySchema = lazyZodSchema(() =>
   z.object({
     instanceId: z.string().min(1),
@@ -20,27 +23,28 @@ const EntrySchema = lazyZodSchema(() =>
     anchorWorktreeId: z.string().min(1),
     row: z.object({
       agent: z.enum(AI_VAULT_AGENTS),
-      sessionId: z.string(),
-      title: z.string(),
+      sessionId: z.string().max(200),
+      title: podText(500),
       titleKind: z.enum(['named', 'fallback']).optional(),
-      branch: z.string().nullable().default(null),
-      model: z.string().nullable().default(null),
-      createdAt: z.string().nullable().default(null),
-      updatedAt: z.string().nullable(),
-      modifiedAt: z.string(),
+      branch: podText(500).nullable().default(null),
+      model: podText(200).nullable().default(null),
+      createdAt: podText(64).nullable().default(null),
+      updatedAt: podText(64).nullable(),
+      modifiedAt: podText(64),
       messageCount: z.number().default(0),
       totalTokens: z.number().default(0),
       previewMessages: z
         .array(
           z.object({
             role: z.enum(['user', 'assistant', 'system', 'tool', 'unknown']),
-            text: z.string(),
-            timestamp: z.string().nullable()
+            text: podText(),
+            timestamp: podText(64).nullable()
           })
         )
+        .transform((messages) => messages.slice(-20))
         .default([]),
       previewMessagesTruncated: z.boolean().optional(),
-      lastUserPrompt: z.string().nullable().optional(),
+      lastUserPrompt: podText().nullable().optional(),
       queuedMessageCount: z.number().default(0),
       subagentTranscriptCount: z.number().default(0)
     })

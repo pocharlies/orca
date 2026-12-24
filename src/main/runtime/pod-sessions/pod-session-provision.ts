@@ -1,16 +1,17 @@
 import { getEphemeralVmRecipeResultConnection } from '../../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-recipes'
 import {
   removeEphemeralVmRuntime,
-  updateEphemeralVmRuntimeStatus
+  updateEphemeralVmRuntimeStatus,
+  upsertEphemeralVmRuntime
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
 import {
   classifyPodRecipeFailure,
-  PodSessionError
+  PodSessionError,
+  withoutPairingOffer
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { OrcaVmRecipe } from '../../../shared/workspace-setup/orca-yaml-hook-types'
 import {
-  cleanupEphemeralVmRuntime,
   provisionEphemeralVmRuntime,
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
@@ -36,11 +37,12 @@ export async function resumePod(
     recipe,
     runtimeId: id,
     onStderr: (chunk) => {
-      stderr = `${stderr}${chunk}`.slice(-4000)
+      // Kept longer than shown: an offer cut in two would not be recognised.
+      stderr = `${stderr}${chunk}`.slice(-16_000)
     }
   })
   if (!resumed.ok) {
-    const detail = `${resumed.error}\n${stderr}`
+    const detail = `${resumed.error}\n${withoutPairingOffer(stderr).slice(-4000)}`
     throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
   }
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podReleased: false })
@@ -86,23 +88,38 @@ export async function ensurePod(
     workspaceName: id,
     ...(input.branch ? { branch: input.branch } : {}),
     extraEnv: env
-  })
+  }).finally(() => keepPodState(userDataPath, id, prior))
   if (!started.ok) {
-    const detail = `${started.start.error}\n${started.start.stderr.slice(-4000)}`
-    // Only a pod this Orca never had is destroyed: an existing one may hold somebody's work.
-    if (!prior && !paired) {
-      await cleanupEphemeralVmRuntime({
-        userDataPath,
-        repoPath: repo.path,
-        recipe,
-        runtimeId: id
-      })
-        .then((cleaned) => cleaned.ok && removeEphemeralVmRuntime(userDataPath, id))
-        .catch(() => undefined)
+    const detail = `${started.start.error}\n${withoutPairingOffer(started.start.stderr).slice(-4000)}`
+    // The recipe removes what it made; destroying here could take a pod this Orca never knew of.
+    if (!prior && podRecord(userDataPath, id)) {
+      removeEphemeralVmRuntime(userDataPath, id)
     }
     throw new PodSessionError(classifyPodRecipeFailure(detail), detail.trim())
   }
   return await connect(deps, name, started.runtime, false)
+}
+
+/** Provisioning writes the record anew, or drops it: the pod's chats and workspace stay ours. */
+function keepPodState(
+  userDataPath: string,
+  id: string,
+  prior: EphemeralVmRuntimeRecord | undefined
+): void {
+  if (!prior) {
+    return
+  }
+  if (!podRecord(userDataPath, id)) {
+    upsertEphemeralVmRuntime(userDataPath, prior)
+    return
+  }
+  const { podWorkspace, podChatIds, podProviderSessions, agentSessionId } = prior
+  updateEphemeralVmRuntimeStatus(userDataPath, id, {
+    ...(podWorkspace ? { podWorkspace } : {}),
+    ...(podChatIds ? { podChatIds } : {}),
+    ...(podProviderSessions ? { podProviderSessions } : {}),
+    ...(agentSessionId ? { agentSessionId } : {})
+  })
 }
 
 async function connect(

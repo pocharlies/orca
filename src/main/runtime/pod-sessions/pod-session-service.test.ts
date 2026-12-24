@@ -425,14 +425,28 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     expect(log()).not.toContain('destroyed')
   })
 
-  it('removes a new pod that failed to start and names the reason', async () => {
+  it('never destroys after a failed open, and names the reason', async () => {
     const sessions = service(`echo 'orca-pods: falta en el pod: gh' >&2; exit 1`)
 
     await expect(sessions.open(input)).rejects.toMatchObject({ code: 'pod_prerequisite_missing' })
 
     expect(launches).toBe(0)
-    expect(log()).toBe('destroyed\n')
+    expect(() => log()).toThrow()
     expect(listEphemeralVmRuntimes(root)).toEqual([])
+  })
+
+  it('keeps the chats and workspace of a pod it has to make again', async () => {
+    const paired = new Set<string>()
+    const pods = service(succeeding(), paired)
+    await pods.open(input)
+    paired.clear()
+
+    await pods.open(input)
+
+    expect(listEphemeralVmRuntimes(root)[0]).toMatchObject({
+      podChatIds: ['chat-1'],
+      podWorkspace: { anchorWorktreeId: 'repo::/anchors/INFRA-1-devops' }
+    })
   })
 
   it.each([

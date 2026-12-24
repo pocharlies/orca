@@ -6,10 +6,10 @@ import { forgetPodRoutes } from './pod-session-routes'
 import type { PodSessionDeps } from './pod-session-deps'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
-const MAX_POD_CONVERSATIONS = 500
+const MAX_POD_CONVERSATIONS = 200
 
 const Conversations = lazyZodSchema(() =>
-  z.object({ sessions: z.array(z.object({ sessionId: z.string().min(1).max(200) })) })
+  z.object({ sessions: z.array(z.object({ sessionId: z.string().min(1).max(64) })) })
 )
 
 /** Remembers the conversations an awake pod holds, so this server still lists them and sends a

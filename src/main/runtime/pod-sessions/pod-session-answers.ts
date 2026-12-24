@@ -7,7 +7,7 @@ export const PodAgentsAnswer = lazyZodSchema(() =>
     agents: z
       .array(
         z.object({
-          orcaSessionId: z.string().max(200).nullish(),
+          orcaSessionId: z.string().max(64).nullish(),
           kind: z.string().optional(),
           state: z.string().optional()
         })
@@ -55,7 +55,7 @@ export const PodLaunchAnswer = lazyZodSchema(() =>
 )
 
 export const PodWorktreeAnswer = lazyZodSchema(() =>
-  z.object({ worktree: z.object({ id: z.string().min(1) }) })
+  z.object({ worktree: z.object({ id: z.string().min(1).max(500) }) })
 )
 
 export const PodListAnswer = lazyZodSchema(() => z.record(z.string(), z.unknown()))

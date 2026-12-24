@@ -1,4 +1,7 @@
-import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import {
+  listEphemeralVmRuntimes,
+  removeEphemeralVmRuntime
+} from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import {
   POD_SESSION_INSTANCE_ID,
   type PodSessionRow,
@@ -36,6 +39,7 @@ async function podRow(
 ): Promise<PodSessionRow | null> {
   const record = podRecord(deps.userDataPath, id)
   if (record?.status === 'cleaned' && !preparing) {
+    removeEphemeralVmRuntime(deps.userDataPath, id)
     return null
   }
   const environment = podNameFor(id)

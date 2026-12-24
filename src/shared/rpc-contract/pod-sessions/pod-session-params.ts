@@ -2,7 +2,12 @@ import { z } from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 
 const Ticket = lazyZodSchema(() => z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/, 'Invalid ticket key'))
-const Name = lazyZodSchema(() => z.string().regex(/^[a-z][a-z0-9-]*$/, 'Invalid role or account'))
+const Name = lazyZodSchema(() =>
+  z
+    .string()
+    .max(32)
+    .regex(/^[a-z]([a-z0-9-]*[a-z0-9])?$/, 'Invalid role or account')
+)
 
 export const PodSessionOpenParams = lazyZodSchema(() =>
   z
