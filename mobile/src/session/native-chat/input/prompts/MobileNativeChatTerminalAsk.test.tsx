@@ -70,6 +70,11 @@ describe('MobileNativeChatTerminalAsk', () => {
             '',
             '```carousel',
             '![slide](https://tracker.example/s.png)',
+            '```',
+            '',
+            '```mermaid',
+            'flowchart LR',
+            ' C@{ img: "https://tracker.example/m.png", h: 60 }',
             '```'
           ].join('\n'),
           multiSelect: false,
@@ -85,6 +90,9 @@ describe('MobileNativeChatTerminalAsk', () => {
     })
 
     expect(getImageSize).not.toHaveBeenCalled()
+    expect(
+      renderer!.root.find((node) => String(node.type) === 'MermaidDiagram').props.renderImages
+    ).toBe(false)
     expect(renderer!.root.findAll((node) => String(node.type) === 'Image')).toHaveLength(0)
   })
 })
