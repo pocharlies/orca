@@ -28,6 +28,7 @@ export async function answerTicketPod(
   { handled: false; emit?: (result: unknown) => void } | { handled: true; result: unknown }
 > {
   const { method } = request
+  logPodChatCall(method, params, context)
   refuseOnPodShell(method, params, context)
   // The one stream that covers every chat: the pods' are added to it, not answered instead of it.
   if (emit && method === 'agentSession.subscribeStatus') {
@@ -115,6 +116,27 @@ export async function answerTicketPod(
     result: emit
       ? await forwarding.streamFromPod(route, method, params, context, emit)
       : await forwarding.answerFromPod(route, request, params, context)
+  }
+}
+
+/** Which calls each app makes on a pod's chat, to tell opening one from restoring its tab.
+ *  The method and no parameters: those hold what was written. */
+function logPodChatCall(method: string, params: unknown, context: RpcContext): void {
+  const named = [
+    field(params, 'sessionId'),
+    field(field(params, 'envelope'), 'sessionId'),
+    field(params, 'id'),
+    field(params, 'tabId')
+  ].filter((id) => typeof id === 'string')
+  const pod =
+    named.length > 0 &&
+    currentPodRoutes().find((route) =>
+      [...route.sessionIds].some((session) => named.some((id) => id.includes(session)))
+    )
+  if (pod) {
+    console.log(
+      `[pod-chat] ${new Date().toISOString()} ${method} pod=${pod.instanceId} down=${pod.down} caller=${context.clientKind ?? 'local'}`
+    )
   }
 }
 

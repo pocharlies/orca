@@ -167,15 +167,18 @@ describe('pod terminal', () => {
     expect([exits, calls.length, woken.length]).toEqual([[], opened, 1])
 
     await asPerson(async () => {
-      adapter.write(id, 'l')
-      await adapter.writeWithSettlement(id, 's')
+      // Both typed before the shell is back: neither runs in it.
+      adapter.write(id, 'r')
+      await adapter.writeWithSettlement(id, 'm')
     })
+    await new Promise((resolve) => setImmediate(resolve))
+    await asPerson(() => adapter.writeWithSettlement(id, 'ls'))
 
     expect(calls.slice(opened).map((call) => call.method)).toEqual([
       'terminal.create',
-      'terminal.send',
       'terminal.send'
     ])
+    expect(calls[opened + 1].params).toMatchObject({ text: 'ls' })
     expect(calls[opened].params).toMatchObject({ cwd: '/home/orca/repo/src' })
     expect(woken).toHaveLength(2)
     expect(used.length).toBeGreaterThan(1)

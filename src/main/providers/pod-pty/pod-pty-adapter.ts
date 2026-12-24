@@ -46,11 +46,13 @@ const Inspected = lazyZodSchema(() =>
 )
 
 const ASLEEP = '\r\n[El pod duerme: escribe para abrir un shell nuevo]\r\n'
+const WAKING = '\r\n[El pod está encendiendo: lo que escribas ahora se descarta]\r\n'
 
 /** Shells that run in a ticket pod and look local to every client. Never starts a process here. */
 export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
   private readonly streams = new Map<string, () => void>()
   private readonly writes = new Map<string, Promise<void>>()
+  private readonly waking = new Set<string>()
   private readonly sizes = new Map<string, { cols: number; rows: number }>()
 
   constructor(private readonly deps: PodPtyDeps) {
@@ -125,26 +127,16 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
   }
 
   /** The pod is woken and the pane gets a new shell in the folder the old one opened in. */
-  private async reopen(
-    ptyId: string
-  ): Promise<{ mapping: PodTerminalMapping; target: PodTerminalTarget }> {
+  private async reopen(ptyId: string): Promise<void> {
     const slept = this.deps.mappings.get(ptyId)
-    if (!slept) {
-      throw this.refuse('That terminal no longer exists in the pod. Open a new one.', { ptyId })
-    }
-    if (slept.slept) {
+    if (slept) {
       await this.deps.wake(slept.instanceId)
     }
-    const target = this.deps.target(slept.instanceId)
-    if (!target) {
+    const target = slept && this.deps.target(slept.instanceId)
+    if (!slept || !target) {
       throw this.refuse('That terminal no longer exists in the pod. Open a new one.', { ptyId })
     }
-    // Keys typed while it woke find it already open.
-    const current = this.deps.mappings.get(ptyId) ?? slept
-    return {
-      mapping: current.slept ? await this.createShell(current, target) : current,
-      target
-    }
+    await this.createShell(slept, target)
   }
 
   async attach(ptyId: string): Promise<PtySpawnResult> {
@@ -257,14 +249,19 @@ export class PodPtyAdapter extends PodPtySurface implements IPtyProvider {
 
   protected send(ptyId: string, data: string): Promise<void> {
     this.authorize({ ptyId })
-    const slept = this.deps.mappings.get(ptyId)?.slept
-    const reached = slept ? undefined : this.reach(ptyId)
-    if (reached) {
-      this.deps.used(reached.mapping.instanceId)
-      this.follow(reached.mapping, reached.target.environment)
+    // What is typed while the pod starts is dropped: half a command must not run in the new shell.
+    if (this.waking.has(ptyId)) {
+      return Promise.resolve()
     }
+    if (this.deps.mappings.get(ptyId)?.slept) {
+      this.waking.add(ptyId)
+      this.emitData({ id: ptyId, data: WAKING })
+      return this.reopen(ptyId).finally(() => this.waking.delete(ptyId))
+    }
+    const { mapping, target } = this.reach(ptyId)
+    this.deps.used(mapping.instanceId)
+    this.follow(mapping, target.environment)
     const send = async (): Promise<void> => {
-      const { mapping, target } = reached ?? (await this.reopen(ptyId))
       await this.deps.transport.call(target.environment, 'terminal.send', {
         terminal: mapping.handle,
         text: data
