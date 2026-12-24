@@ -7,7 +7,7 @@ import { resolveNativeChatFontSizes } from '../../../../../shared/native-chat/se
 import { withWindowNativeChatFontSize } from '../../native-chat/appearance/native-chat-appearance-style'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
+import { NativeChatMarkdown } from '../../native-chat/markdown/NativeChatMarkdown'
 import { cn } from '@/lib/class-names'
 import { hasVisibleOverlay } from '@/lib/overlay-interaction/visible-overlay'
 import { isRowActivationKey } from '@/lib/list-interaction/list-row-interaction'
@@ -395,10 +395,10 @@ export function AutomationRunDetailsPage({
                 </Button>
               </div>
             ) : null}
-            <CommentMarkdown
+            {/* Why: a run's output is untrusted; chat's Markdown fetches no image unasked. */}
+            <NativeChatMarkdown
               variant="document"
               content={content}
-              singleTildeStrikethrough={false}
               style={outputTextStyle}
               className="text-sm leading-relaxed text-foreground [&_h1]:text-[1.2857em] [&_h2]:text-[1.1429em] [&_h3]:text-[1.0714em] [&_table]:text-[0.9286em] [&_:not(pre)>code]:text-[length:var(--chat-inline-code-ratio)] [&_pre]:text-[length:var(--text-chat-code)] [&_pre_code]:text-[length:inherit]"
             />
