@@ -1,5 +1,6 @@
 import { createContext, useMemo, type ReactNode } from 'react'
 import { useAppStore } from '@/store'
+import { workspaceMayHaveAgent } from '../../../../../../shared/bots/workspace-agent-resolution'
 import { resolveOwnerOrLocal } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import type { NativeChatFileLinkContext } from '../actions/native-chat-file-link-context'
 import { useNativeChatGitHubRepo, type NativeChatGitHubRepo } from './native-chat-github-repo'
@@ -14,7 +15,7 @@ export type NativeChatLinkPeek = {
   /** The chat's host, where GitHub links off `githubRepo`'s hosts find a repo to answer them; null
    *  leaves those links to the web preview. */
   githubRoutingAuthorityKey: HostAuthorityKey | null
-  /** Null while web link previews are turned off. */
+  /** Null while web link previews are turned off, and in chats over a folder workspace. */
   webPreviews: { runtimeEnvironmentId: string | null } | null
 }
 
@@ -39,9 +40,12 @@ export function NativeChatLinkPeekProvider({
   children: ReactNode
 }): React.JSX.Element {
   const githubRepo = useNativeChatGitHubRepo(fileLinkContext?.worktreeId, isVisible, hostId)
-  const webPreviewsEnabled = useAppStore(
-    (state) => state.settings?.nativeChatLinkPreviews !== false
-  )
+  const workspaceId = fileLinkContext?.worktreeId ?? null
+  // Why: a preview requests the written URL on hover, and a bot's chat holds outsiders' text.
+  const webPreviewsEnabled =
+    useAppStore((state) => state.settings?.nativeChatLinkPreviews !== false) &&
+    workspaceId !== null &&
+    !workspaceMayHaveAgent(workspaceId)
   const runtimeEnvironmentId = fileLinkContext?.runtimeEnvironmentId ?? null
   const githubRoutingAuthorityKey = useAppStore((state) => {
     const match = fileLinkContext
