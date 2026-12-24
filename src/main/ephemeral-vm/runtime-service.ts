@@ -19,6 +19,7 @@ import {
 } from './runtime-provisioning-persistence'
 import { getProvisionedRootResumeIntegrityError } from './resume-integrity'
 import { runControlledEphemeralVmRuntimeCleanup } from './runtime-cleanup-control'
+import { dropPending } from '../runtime/pod-sessions/pod-pending-messages'
 import {
   ephemeralVmFailure,
   pickEphemeralVmFailureCode,
@@ -202,6 +203,8 @@ async function cleanupEphemeralVmRuntimeOnce(
     cleanupLastError: null,
     updatedAt: Date.now()
   })
+  // Nothing will ever take what still waited for a destroyed ticket pod.
+  dropPending(args.userDataPath, (held) => held.instanceId === existing.id)
   return { ok: true, runtime: cleaned, skipped: cleanup.skipped }
 }
 
