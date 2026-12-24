@@ -1,5 +1,6 @@
 import {
   PodSessionError,
+  withoutPairingOffer,
   type PodSessionReleaseRow
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { EphemeralVmRuntimeRecord } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
@@ -70,7 +71,7 @@ export async function releasePod(
     runtimeId: record.id
   })
   if (!result.ok) {
-    return kept(result.error)
+    return kept(withoutPairingOffer(result.error))
   }
   if (result.skipped) {
     return kept('The recipe has no suspend step.')

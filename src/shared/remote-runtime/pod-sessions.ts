@@ -7,6 +7,11 @@ type PodSessionErrorCode =
   | 'pod_unreachable'
   | 'pod_caller_not_local'
 
+/** A recipe's output can carry the pod's pairing offer, which would give control of its Orca. */
+export function withoutPairingOffer(text: string): string {
+  return text.replaceAll(/orca(?::\/\/|%3A%2F%2F)pair\S*/gi, 'orca://pair[redacted]')
+}
+
 export class PodSessionError extends Error {
   /** The code the pod's Orca refused with, when it answered. */
   remoteCode?: string
@@ -15,7 +20,7 @@ export class PodSessionError extends Error {
     readonly code: PodSessionErrorCode,
     message: string
   ) {
-    super(message)
+    super(withoutPairingOffer(message))
     this.name = 'PodSessionError'
   }
 }

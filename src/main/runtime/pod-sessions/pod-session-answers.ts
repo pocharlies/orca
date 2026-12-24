@@ -7,7 +7,7 @@ export const PodAgentsAnswer = lazyZodSchema(() =>
     agents: z
       .array(
         z.object({
-          orcaSessionId: z.string().nullish(),
+          orcaSessionId: z.string().max(200).nullish(),
           kind: z.string().optional(),
           state: z.string().optional()
         })

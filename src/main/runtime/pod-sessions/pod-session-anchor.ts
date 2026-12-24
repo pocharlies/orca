@@ -12,6 +12,8 @@ import type { Pod, PodSessionOpenInput } from './pod-session-service'
 import type { PodSessionDeps } from './pod-session-deps'
 
 const CALL_TIMEOUT_MS = 30_000
+/** Every pod shares one bounded store, so one that names chats without end cannot fill it. */
+const MAX_POD_CHATS = 100
 
 /** Gives the pod its local workspace and returns why it could not hang from the parent. */
 export async function placePod(
@@ -69,8 +71,9 @@ export async function keepPodChats(
   seen: readonly string[]
 ): Promise<void> {
   const known = podRecord(deps.userDataPath, id)?.podChatIds ?? []
+  const preparing = new Set(listPodChatStarts(deps.userDataPath).map((start) => start.sessionId))
   const own: string[] = []
-  for (const sessionId of seen) {
+  for (const sessionId of seen.filter((chat) => !preparing.has(chat)).slice(0, MAX_POD_CHATS)) {
     if (!known.includes(sessionId) && !(await deps.anchors.hosts(sessionId))) {
       own.push(sessionId)
     }
@@ -86,7 +89,7 @@ export async function keepPodChats(
     )
   )
   const added = own.filter((sessionId) => !others.has(sessionId))
-  const chats = [...new Set([...(record.podChatIds ?? []), ...added])]
+  const chats = [...new Set([...(record.podChatIds ?? []), ...added])].slice(-MAX_POD_CHATS)
   updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podChatIds: chats })
   forgetPodRoutes()
   for (const sessionId of chats) {

@@ -8,6 +8,8 @@ import {
 } from '../../../../../shared/app-lifecycle/app-environment'
 import { upsertEphemeralVmRuntime } from '../../../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { forgetPodRoutes } from '../../../pod-sessions/pod-session-routes'
+import { AGENT_CONVERSATION_REFUSAL_CODES } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
+import { AgentConversationRefusal } from '../../../agent-conversations/agent-conversation-refusal'
 import type { RpcContext } from '../../core'
 import { answerResumeOrFork } from './pod-chat-resume'
 
@@ -25,6 +27,7 @@ beforeEach(() => {
     createdAt: 1,
     updatedAt: 1,
     podChatIds: ['pod-chat'],
+    podProviderSessions: ['pod-conversation'],
     podWorkspace: { anchorWorktreeId: 'repo::/anchor', podWorktreeId: 'pod::/repo' }
   })
   forgetPodRoutes()
@@ -32,7 +35,7 @@ beforeEach(() => {
 
 afterAll(() => rmSync(userData, { recursive: true, force: true }))
 
-describe('forking a ticket pod chat', () => {
+describe('resuming or forking a ticket pod chat', () => {
   it.each([
     ['the local CLI and automations', { caller: { kind: 'local-cli' } }],
     ['the CLI over a pairing', { caller: { ...phone, agent: true }, clientKind: 'mobile' }],
@@ -41,13 +44,24 @@ describe('forking a ticket pod chat', () => {
     ['an unnamed caller', {}]
   ])('is refused to %s', async (_who, context) => {
     const request = { id: '1', method: 'agentSession.create', params: {} }
-    const params = { forkFrom: { sessionId: 'pod-chat' } }
+    // A chat store that does not know the conversation, and no transcript of it here.
+    const runtime = {
+      hasStructuredResumeTranscript: async () => false,
+      openAgentSessionRecordStore: async () => {
+        throw new AgentConversationRefusal(AGENT_CONVERSATION_REFUSAL_CODES.unknown, 'unknown')
+      }
+    }
 
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a refusal reads only the caller
-    const caller = context as unknown as RpcContext
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a refusal reads only these
+    const caller = { ...context, runtime } as unknown as RpcContext
 
-    await expect(answerResumeOrFork(request as never, params, caller)).rejects.toThrow(
-      'Only a person'
-    )
+    for (const params of [
+      { forkFrom: { sessionId: 'pod-chat' } },
+      { resumeFrom: { providerSessionId: 'pod-conversation' } }
+    ]) {
+      await expect(answerResumeOrFork(request as never, params, caller)).rejects.toThrow(
+        'Only a person'
+      )
+    }
   })
 })

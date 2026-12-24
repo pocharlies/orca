@@ -28,6 +28,10 @@ export const PodSessionOpenParams = lazyZodSchema(() =>
       message: 'A chat needs an explicit model',
       path: ['model']
     })
+    .refine((value) => value.role !== 'cto' && value.jiraAccount !== 'cto', {
+      message: 'A "cto" pod is opened only by a person, from an Orca app',
+      path: ['role']
+    })
 )
 
 export const PodSessionReleaseParams = lazyZodSchema(() => z.object({ ticket: Ticket }).strict())

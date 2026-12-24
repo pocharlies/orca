@@ -231,9 +231,14 @@ export function podStatusEvents(pod: PodRoute, event: unknown): unknown[] {
       const id = field(session, 'sessionId')
       return typeof id === 'string' && pod.sessionIds.has(id)
     })
-    .map((session) =>
-      renameWorkspace({ type: 'status', session }, pod.podWorktreeId, pod.anchorWorktreeId)
-    )
+    .map((session) => ({
+      type: 'status',
+      session: {
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: it had a `sessionId`, so it is an object
+        ...(renameWorkspace(session, pod.podWorktreeId, pod.anchorWorktreeId) as object),
+        workspaceId: pod.anchorWorktreeId
+      }
+    }))
 }
 
 /** A pod's rows of `agent.list` as this server's: its chats only, under its local workspace. */

@@ -8,6 +8,7 @@ import {
   updateEphemeralVmRuntimeStatus
 } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
+import { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { PodSessionService } from './pod-session-service'
 import type { PodSessionDeps } from './pod-session-deps'
@@ -349,6 +350,29 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
     await pods.list('INFRA-1')
 
     expect([...shown]).toEqual(['chat-1'])
+  })
+
+  it('refuses a chat of this server that a pod names as the one it launched', async () => {
+    const pods = service(succeeding(), new Set(), (method) =>
+      method === 'agent.launch'
+        ? { outcome: { kind: 'structured', sessionId: 'local-coordinator' } }
+        : undefined
+    )
+
+    await expect(pods.open(input)).rejects.toThrow('not its own')
+    expect(listEphemeralVmRuntimes(root)[0].agentSessionId).toBeUndefined()
+  })
+
+  it('never repeats the pairing offer of a pod in an error', async () => {
+    const pods = service(`echo 'serving orca://pair?code=SECRET' >&2; exit 1`)
+
+    await expect(pods.open(input)).rejects.not.toThrow('SECRET')
+  })
+
+  it('opens no "cto" pod by RPC', () => {
+    for (const asked of [{ role: 'cto' }, { jiraAccount: 'cto' }]) {
+      expect(PodSessionOpenParams.safeParse({ ...input, ...asked }).success).toBe(false)
+    }
   })
 
   it('never destroys the pod that a failed or closed chat only joined', async () => {

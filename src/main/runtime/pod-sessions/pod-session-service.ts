@@ -144,10 +144,14 @@ export class PodSessionService {
         ? null
         : await ensurePodChat(this.deps, pod, input, known, this.launches)
       const chat = session?.id ?? held
+      const lineageError = await placePod(this.deps, id, pod, input, chat)
+      // The pod names its chats, and whoever asked will write to this one.
+      if (session && !this.record(id)?.podChatIds?.includes(session.id)) {
+        throw new PodSessionError('pod_unreachable', 'The pod named a chat that is not its own.')
+      }
       if (chat) {
         updateEphemeralVmRuntimeStatus(this.deps.userDataPath, id, { agentSessionId: chat })
       }
-      const lineageError = await placePod(this.deps, id, pod, input, chat)
       return {
         environment: pod.environment,
         projectRoot: pod.projectRoot,

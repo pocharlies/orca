@@ -65,7 +65,8 @@ async function podRow(
       id,
       chats.map((chat) => chat.orcaSessionId)
     )
-    contents = { chats, workers }
+    const own = new Set(podRecord(deps.userDataPath, id)?.podChatIds)
+    contents = { chats: chats.filter((chat) => own.has(chat.orcaSessionId)), workers }
     if (open !== null) {
       state = open > 0 ? 'live' : 'idle'
     }

@@ -42,7 +42,7 @@ async function sourceOf(params: unknown, context: RpcContext): Promise<Source> {
     field(params, 'agent') as StructuredAgentId,
     resumed
   )
-  if (local) {
+  if (local || (await podSessions(context.runtime).hosts(resumed))) {
     return { kind: 'local' }
   }
   let pod = holder()

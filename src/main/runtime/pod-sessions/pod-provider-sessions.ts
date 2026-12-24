@@ -6,8 +6,10 @@ import { forgetPodRoutes } from './pod-session-routes'
 import type { PodSessionDeps } from './pod-session-deps'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
+const MAX_POD_CONVERSATIONS = 500
+
 const Conversations = lazyZodSchema(() =>
-  z.object({ sessions: z.array(z.object({ sessionId: z.string().min(1) })) })
+  z.object({ sessions: z.array(z.object({ sessionId: z.string().min(1).max(200) })) })
 )
 
 /** Remembers the conversations an awake pod holds, so this server still lists them and sends a
@@ -37,8 +39,9 @@ export async function notePodConversations(
       )
     }
     const known = record?.podProviderSessions ?? []
-    const all = [...new Set([...known, ...sessions.map((row) => row.sessionId)])]
-    if (all.length > known.length) {
+    const added = sessions.map((row) => row.sessionId).filter((chat) => !known.includes(chat))
+    if (added.length > 0) {
+      const all = [...new Set([...known, ...added])].slice(-MAX_POD_CONVERSATIONS)
       updateEphemeralVmRuntimeStatus(deps.userDataPath, id, { podProviderSessions: all })
       forgetPodRoutes()
     }
