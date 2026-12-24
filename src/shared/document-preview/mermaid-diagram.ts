@@ -6,7 +6,8 @@ import { parseTerminalColor } from '../terminal-themes/terminal-title-contrast'
 type MathMarkup = { html: string; width: number; height: number }
 type MathResolver = (tex: string, size: number) => MathMarkup | null
 type DrawnSvg = { svg: string; width: number; height: number }
-type RenderOptions = typeof RENDER_OPTIONS & { idPrefix: string; math?: MathResolver }
+type DrawOptions = { images?: boolean }
+type RenderOptions = typeof RENDER_OPTIONS & DrawOptions & { idPrefix: string; math?: MathResolver }
 type KatexOptions = typeof MARKDOWN_MATH_KATEX_SETTINGS & {
   displayMode: boolean
   output: 'mathml'
@@ -27,7 +28,7 @@ type Engine = {
 }
 type Katex = { renderToString(tex: string, options: KatexOptions): string }
 /** Sanitized SVG; throws a PeleError, whose message is safe to show as text, for source it can't draw. */
-export type MermaidRenderer = (source: string, idPrefix: string) => DrawnSvg
+export type MermaidRenderer = (source: string, idPrefix: string, options?: DrawOptions) => DrawnSvg
 
 const RENDER_OPTIONS = {
   // System faces only: an expanded or exported diagram can't load the app's web font.
@@ -159,7 +160,7 @@ export function createMermaidRendererStore(
 
   const renderer =
     ({ pele: core, purify }: Engine, math: MathResolver | null): MermaidRenderer =>
-    (source, idPrefix) => {
+    (source, idPrefix, options) => {
       // Pele caches label widths per font forever and a diagram can set any size; forget them now and then.
       draws += 1
       if (draws % 500 === 0) {
@@ -167,6 +168,7 @@ export function createMermaidRendererStore(
       }
       const { svg, width, height } = core.render(source, {
         ...RENDER_OPTIONS,
+        ...options,
         idPrefix,
         ...(math ? { math } : {})
       })

@@ -36,6 +36,7 @@ import {
   CommentMarkdownCarouselImageContext,
   type CommentMarkdownCarouselImageRenderer
 } from '@/components/comment-markdown/comment-markdown-code-renderers'
+import { CommentMarkdownMermaidImagesContext } from '@/components/comment-markdown/comment-markdown-mermaid-policy'
 import { remarkNativeChatFileDestinations } from './native-chat-markdown-file-destinations'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
 import { createNativeChatItemLinkExtension } from './native-chat-markdown-item-links'
@@ -339,39 +340,41 @@ export function NativeChatMarkdown({
   )
   return (
     <NativeChatMarkdownCodeBlockContext.Provider value={codeBlockContext}>
-      <CommentMarkdownCarouselImageContext.Provider
-        value={!renderImages ? false : renderNativeChatCarouselImage}
-      >
-        <CommentMarkdown
-          {...props}
-          variant={variant}
-          growing={contentGrowing}
-          // Only the document variant's links can peek; bare #123 links follow it.
-          githubRepo={variant === 'document' ? githubRepo?.referenceRepo : undefined}
-          linkQualifiedGitHubReferences={
-            variant === 'document' && githubRepo?.linkQualifiedGitHubReferences
-          }
-          onLinkClick={onLinkClick}
-          allowFileUriLinks={onLinkClick !== undefined}
-          content={
-            visualExtension && streaming
-              ? withoutPendingNativeChatVisualDirectiveTail(content)
-              : content
-          }
-          math
-          extension={extension}
-          fileLinkExists={fileLinkExists}
-          fileLinkWindowsHost={fileLinkWindowsHost}
-          fadeFrom={fadeFrom}
-          renderMermaid={!streaming}
-          keepMermaidSourceWhilePending
-          unknownHtmlAsText
-          singleTildeStrikethrough={false}
-          data-word-fade={wordFadeArmed ? '' : undefined}
-          data-block-fade={wordFadeArmed && streaming ? '' : undefined}
-          className={cn('native-chat-markdown', className)}
-        />
-      </CommentMarkdownCarouselImageContext.Provider>
+      <CommentMarkdownMermaidImagesContext.Provider value={renderImages}>
+        <CommentMarkdownCarouselImageContext.Provider
+          value={!renderImages ? false : renderNativeChatCarouselImage}
+        >
+          <CommentMarkdown
+            {...props}
+            variant={variant}
+            growing={contentGrowing}
+            // Only the document variant's links can peek; bare #123 links follow it.
+            githubRepo={variant === 'document' ? githubRepo?.referenceRepo : undefined}
+            linkQualifiedGitHubReferences={
+              variant === 'document' && githubRepo?.linkQualifiedGitHubReferences
+            }
+            onLinkClick={onLinkClick}
+            allowFileUriLinks={onLinkClick !== undefined}
+            content={
+              visualExtension && streaming
+                ? withoutPendingNativeChatVisualDirectiveTail(content)
+                : content
+            }
+            math
+            extension={extension}
+            fileLinkExists={fileLinkExists}
+            fileLinkWindowsHost={fileLinkWindowsHost}
+            fadeFrom={fadeFrom}
+            renderMermaid={!streaming}
+            keepMermaidSourceWhilePending
+            unknownHtmlAsText
+            singleTildeStrikethrough={false}
+            data-word-fade={wordFadeArmed ? '' : undefined}
+            data-block-fade={wordFadeArmed && streaming ? '' : undefined}
+            className={cn('native-chat-markdown', className)}
+          />
+        </CommentMarkdownCarouselImageContext.Provider>
+      </CommentMarkdownMermaidImagesContext.Provider>
     </NativeChatMarkdownCodeBlockContext.Provider>
   )
 }
