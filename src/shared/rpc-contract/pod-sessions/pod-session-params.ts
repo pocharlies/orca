@@ -44,3 +44,7 @@ export const PodSessionReleaseParams = lazyZodSchema(() => z.object({ ticket: Ti
 export const PodSessionListParams = lazyZodSchema(() =>
   z.object({ ticket: Ticket.optional() }).strict()
 )
+
+export const PodSessionWakeParams = lazyZodSchema(() =>
+  z.object({ environment: z.string().min(1).max(64) }).strict()
+)

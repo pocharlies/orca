@@ -884,7 +884,8 @@ import {
 import {
   PodSessionListParams,
   PodSessionOpenParams,
-  PodSessionReleaseParams
+  PodSessionReleaseParams,
+  PodSessionWakeParams
 } from './pod-sessions/pod-session-params'
 import {
   PreflightAgentDetection,
@@ -2363,6 +2364,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'podSession.list': PodSessionListParams,
   'podSession.open': PodSessionOpenParams,
   'podSession.release': PodSessionReleaseParams,
+  'podSession.wake': PodSessionWakeParams,
   'preflight.agentModels': PreflightAgentModels,
   'preflight.check': PreflightCheck,
   'preflight.detectAgents': PreflightProjectAgentDetection,

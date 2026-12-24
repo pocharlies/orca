@@ -13,7 +13,14 @@ export type PodSessionDeps = {
     remove(name: string): Promise<void>
   }
   /** Calls the Orca that runs in a pod; rejects when it does not answer. */
-  call(environment: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
+  call(
+    environment: string,
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    /** A keyed write the pod replays, not repeats. */
+    meta?: { orchestrationRequestId?: string; orchestrationContractVersion?: number }
+  ): Promise<unknown>
   /** Workers this Orca dispatched to the pod. */
   workersOn(environment: string): Promise<PodSessionWorker[]>
   /** What a pod must check out to see a local workspace; throws when it cannot see it all. */

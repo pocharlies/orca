@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import {
 import { PodSessionError } from '../../../shared/remote-runtime/pod-sessions'
 import { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
+import { listPending, queuePending } from './pod-pending-messages'
 import { PodSessionService } from './pod-session-service'
 import type { PodSessionDeps } from './pod-session-deps'
 
@@ -259,9 +260,48 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
       succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
     )
 
-    await Promise.all([pods.release('INFRA-1'), pods.wake('INFRA-1-devops')])
+    await Promise.all([pods.release('INFRA-1'), pods.wake('INFRA-1-devops', true)])
 
     expect(log()).toBe('created\nsuspended\nresumed\n')
+  })
+
+  it('keeps an automatic message for a sleeping pod and delivers it once, on the order', async () => {
+    const sent: unknown[] = []
+    const pods = service(succeeding(), new Set(), (method) => {
+      if (method === 'agent.send') {
+        sent.push(method)
+        return { status: 'accepted' }
+      }
+      return empty[method]
+    })
+    writeFileSync(
+      join(root, 'resume.sh'),
+      succeeding().replace('echo created', 'cat >/dev/null; echo resumed')
+    )
+    await pods.open({ ...input, noChat: true })
+    await pods.release('INFRA-1')
+    const message = {
+      instanceId: 'INFRA-1-devops',
+      sessionId: 'chat-1',
+      id: 'request-1',
+      method: 'agent.send' as const,
+      params: { id: 'chat-1', text: 'hello' },
+      since: 1,
+      person: false
+    }
+    queuePending(root, message)
+    queuePending(root, message)
+
+    expect(await pods.wake('INFRA-1-devops', false)).toBe(false)
+    expect(sent).toEqual([])
+    expect(pods.wakeFromQueue('orca-k8s-pod-infra-1-devops')).toEqual({
+      accepted: true,
+      state: 'preparing'
+    })
+    await pods.release('INFRA-1')
+
+    expect(sent).toEqual(['agent.send'])
+    expect(listPending(root)).toEqual([])
   })
 
   it('shows the chat on the anchor, and releases the pod when its last chat closes', async () => {
@@ -447,6 +487,36 @@ echo '{"schemaVersion":1,"pairingCode":"${pairingCode}","projectRoot":"/home/orc
       podChatIds: ['chat-1'],
       podWorkspace: { anchorWorktreeId: 'repo::/anchors/INFRA-1-devops' }
     })
+  })
+
+  const fillRegistry = (): void => {
+    const path = join(root, 'orca-ephemeral-vm-runtimes.json')
+    const held = existsSync(path) ? readFileSync(path, 'utf8') : '{"version":1,"runtimes":[]}'
+    writeFileSync(path, held.padEnd(1024 * 1024 - 1024, ' '))
+  }
+
+  it('refuses a new pod before making it when the registry is full', async () => {
+    const pods = service(succeeding())
+    fillRegistry()
+
+    await expect(pods.open(input)).rejects.toMatchObject({ code: 'pod_registry_full' })
+
+    expect(() => log()).toThrow()
+    expect(listEphemeralVmRuntimes(root)).toEqual([])
+  })
+
+  it('keeps the record of a pod it cannot make again because the registry is full', async () => {
+    const paired = new Set<string>()
+    const pods = service(succeeding(), paired)
+    await pods.open(input)
+    paired.clear()
+    const held = listEphemeralVmRuntimes(root)[0]
+    fillRegistry()
+
+    await expect(pods.open(input)).rejects.toMatchObject({ code: 'pod_registry_full' })
+
+    expect(listEphemeralVmRuntimes(root)).toEqual([held])
+    expect(log()).toBe('created\n')
   })
 
   it.each([

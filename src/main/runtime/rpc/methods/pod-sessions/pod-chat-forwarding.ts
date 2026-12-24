@@ -18,8 +18,11 @@ import {
 import { PodAgentRowsAnswer } from '../../../pod-sessions/pod-session-answers'
 import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
+import { isPersonsNewChat } from './pod-chat-callers'
+import { queueForSleepingPod } from './pod-chat-queue'
 import { fingerprintForPod } from './pod-chat-create-fingerprint'
 import { podSessions } from './pod-sessions'
+import { subscribeToPod } from './pod-subscription'
 
 const CALL_TIMEOUT_MS = 60_000
 /** `agent.wait` answers when the turn ends. */
@@ -35,7 +38,10 @@ async function reach(route: PodCallRoute, context: RpcContext): Promise<PodRoute
   if (context.callerScope?.kind === 'bot-share') {
     throw new PodSessionError('pod_caller_not_local', 'A shared agent cannot reach a ticket pod.')
   }
-  await podSessions(context.runtime).wake(route.pod.instanceId)
+  const person = isPersonsNewChat(context)
+  if (!(await podSessions(context.runtime).wake(route.pod.instanceId, person))) {
+    throw new PodSessionError('pod_unreachable', 'The pod is asleep.')
+  }
   return route.pod
 }
 
@@ -51,6 +57,17 @@ export async function answerFromPod(
   params: unknown,
   context: RpcContext
 ): Promise<unknown> {
+  if (
+    route.kind === 'forward' &&
+    !isPersonsNewChat(context) &&
+    context.callerScope?.kind !== 'bot-share' &&
+    podSessions(context.runtime).asleep(route.pod.instanceId)
+  ) {
+    const queued = queueForSleepingPod(route, request, params, false)
+    if (queued !== undefined) {
+      return queued
+    }
+  }
   const pod = await reach(route, context)
   const { method, orchestrationRequestId, orchestrationContractVersion } = request
   const translated = toPod(pod, params)
@@ -74,64 +91,6 @@ export async function answerFromPod(
       .catch((error: unknown) => console.warn('[pod-sessions] release after close failed', error))
   }
   return fromPod(pod, response.result)
-}
-
-/** Subscribes on the pod's Orca; `ended` runs once, when that stream stops for any reason but
- *  the returned close. */
-function subscribeToPod(
-  environment: string,
-  method: string,
-  params: unknown,
-  emit: (result: unknown) => void,
-  ended: () => void
-): () => void {
-  let closed = false
-  let close = (): void => {}
-  const stop = (): void => {
-    if (!closed) {
-      closed = true
-      close()
-      ended()
-    }
-  }
-  void import('../../../../ipc/runtime-environments/requests/runtime-environment-transport-routing')
-    .then(({ subscribeRuntimeEnvironment }) =>
-      subscribeRuntimeEnvironment(
-        getAppEnvironment().getPath('userData'),
-        environment,
-        method,
-        params,
-        CALL_TIMEOUT_MS,
-        {
-          onEvent: (event) => {
-            if (closed) {
-              return
-            }
-            if (event.type === 'response' && event.response.ok) {
-              emit(event.response.result)
-            } else if (event.type !== 'binary') {
-              stop()
-            }
-          },
-          onClose: stop
-        }
-      )
-    )
-    .then((subscription) => {
-      if (closed) {
-        subscription.close()
-      } else {
-        close = () => subscription.close()
-      }
-    })
-    .catch((error: unknown) => {
-      console.warn(`[pod-sessions] no ${method} stream from ${environment}`, error)
-      stop()
-    })
-  return () => {
-    closed = true
-    close()
-  }
 }
 
 /** Runs `onRelease` when the client unsubscribes or disconnects. */

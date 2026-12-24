@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { listEphemeralVmRuntimes } from '../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtime-store'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
+import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
+import type { PodSessionDeps } from './pod-session-deps'
+import { podRoutes, renameWorkspace } from './pod-session-routes'
+
+const SEND_TIMEOUT_MS = 60_000
+
+// A message for a sleeping pod's chat. It waits here, across restarts, until the pod is up.
+const PendingSchema = lazyZodSchema(() =>
+  z.object({
+    instanceId: z.string().min(1),
+    sessionId: z.string().min(1),
+    /** The sender's operation id: the same one again is the same message. */
+    id: z.string().min(1),
+    method: z.enum(['agentSession.send', 'agent.send']),
+    params: z.record(z.string(), z.unknown()),
+    orchestrationRequestId: z.string().optional(),
+    orchestrationContractVersion: z.number().optional(),
+    since: z.number(),
+    /** A person wrote it: it wakes the pod itself and never waits for the activator's turn. */
+    person: z.boolean(),
+    /** The node had no room for the pod. */
+    capacity: z.boolean().optional()
+  })
+)
+
+export type PodPendingMessage = z.infer<typeof PendingSchema>
+
+function path(userDataPath: string): string {
+  return join(userDataPath, 'pod-pending-messages.json')
+}
+
+export function listPending(userDataPath: string): PodPendingMessage[] {
+  try {
+    return z.array(PendingSchema).parse(JSON.parse(readFileSync(path(userDataPath), 'utf8')))
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return []
+    }
+    throw error
+  }
+}
+
+/** Synchronous, so no other call reads between the read and the write. */
+function write(userDataPath: string, entries: readonly PodPendingMessage[]): void {
+  writeFileAtomically(path(userDataPath), JSON.stringify(entries), { mode: 0o600 })
+}
+
+/** Keeps a message once; returns its place among the chat's waiting ones. */
+export function queuePending(userDataPath: string, entry: PodPendingMessage): number {
+  const all = listPending(userDataPath)
+  if (!all.some((held) => held.id === entry.id)) {
+    all.push(entry)
+    write(userDataPath, all)
+    nudgeActivator()
+  }
+  return (
+    all.filter((held) => held.sessionId === entry.sessionId).findIndex((h) => h.id === entry.id) + 1
+  )
+}
+
+export function pendingSummary(
+  userDataPath: string,
+  instanceId: string
+): { since: number; count: number; reason: 'slot' | 'capacity' } | undefined {
+  const mine = listPending(userDataPath).filter((held) => held.instanceId === instanceId)
+  return mine.length === 0
+    ? undefined
+    : {
+        since: Math.min(...mine.map((held) => held.since)),
+        count: mine.length,
+        reason: mine.some((held) => held.capacity) ? 'capacity' : 'slot'
+      }
+}
+
+export function markCapacity(userDataPath: string, instanceId: string): void {
+  const all = listPending(userDataPath)
+  write(
+    userDataPath,
+    all.map((held) => (held.instanceId === instanceId ? { ...held, capacity: true } : held))
+  )
+}
+
+/** Room opened on the node: a person's pods are tried again now, the rest return to the queue. */
+export function retryCapacity(userDataPath: string, wake: (instanceId: string) => void): void {
+  const all = listPending(userDataPath)
+  if (all.some((held) => held.capacity)) {
+    write(
+      userDataPath,
+      all.map((held) => ({ ...held, capacity: undefined }))
+    )
+    const people = all.filter((held) => held.capacity && held.person)
+    new Set(people.map((held) => held.instanceId)).forEach(wake)
+  }
+  nudgeActivator()
+}
+
+/** Hands an awake pod its waiting messages, in order; what it does not take stays waiting. */
+export async function deliverPending(
+  deps: Pick<PodSessionDeps, 'userDataPath' | 'call'>,
+  instanceId: string
+): Promise<void> {
+  for (const held of listPending(deps.userDataPath)) {
+    // Read, not cached: the wake that got us here may have just changed it.
+    const pod = podRoutes(listEphemeralVmRuntimes(deps.userDataPath)).find(
+      (route) => route.instanceId === instanceId
+    )
+    if (held.instanceId !== instanceId || !pod) {
+      continue
+    }
+    const params = renameWorkspace(held.params, pod.anchorWorktreeId, pod.podWorktreeId)
+    const answer = await deps.call(
+      pod.environment,
+      held.method,
+      // The fence the sender saw ended with the pod's last run.
+      held.method === 'agentSession.send' ? withoutFence(params) : params,
+      SEND_TIMEOUT_MS,
+      {
+        orchestrationRequestId: held.orchestrationRequestId,
+        orchestrationContractVersion: held.orchestrationContractVersion
+      }
+    )
+    const refused = z
+      .object({ ok: z.literal(false) })
+      .or(z.object({ status: z.literal('refused') }))
+      .safeParse(answer)
+    if (refused.success) {
+      throw new Error(`The pod refused a waiting message: ${JSON.stringify(answer)}`)
+    }
+    write(
+      deps.userDataPath,
+      listPending(deps.userDataPath).filter((entry) => entry.id !== held.id)
+    )
+  }
+}
+
+function withoutFence(params: unknown): unknown {
+  const parsed = z.looseObject({ envelope: z.looseObject({}) }).safeParse(params)
+  return parsed.success
+    ? { ...parsed.data, envelope: { ...parsed.data.envelope, expectedRuntimeFence: null } }
+    : params
+}
+
+/** Tells the activator to look at the queue again; it keeps the order and the limit. */
+export function nudgeActivator(): void {
+  const base = process.env.ORCA_ACTIVADOR_URL
+  if (base) {
+    void fetch(new URL('/despertar', base), { method: 'POST' }).catch((error: unknown) =>
+      console.warn('[pod-sessions] the activator was not told', error)
+    )
+  }
+}

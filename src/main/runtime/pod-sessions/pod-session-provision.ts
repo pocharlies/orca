@@ -16,7 +16,13 @@ import {
   resumeEphemeralVmRuntime
 } from '../../ephemeral-vm/runtime-service'
 import type { PodSessionDeps } from './pod-session-deps'
-import { assertPodAccount, isDown, podRecord, projectRootOf } from './pod-session-records'
+import {
+  assertPodAccount,
+  assertPodRegistryRoom,
+  isDown,
+  podRecord,
+  projectRootOf
+} from './pod-session-records'
 import { podNameFor } from './pod-session-routes'
 import { answers, unreachable } from './pod-session-release'
 import type { Pod, PodSessionOpenInput } from './pod-session-service'
@@ -79,6 +85,7 @@ export async function ensurePod(
   if (prior && up && paired && (await answers(deps, name))) {
     return { environment: name, projectRoot: projectRootOf(prior), reused: true }
   }
+  assertPodRegistryRoom(userDataPath)
   const started = await provisionEphemeralVmRuntime({
     userDataPath,
     repoPath: repo.path,

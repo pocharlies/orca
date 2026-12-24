@@ -6,6 +6,7 @@ type PodSessionErrorCode =
   | 'pod_prerequisite_missing'
   | 'pod_unreachable'
   | 'pod_caller_not_local'
+  | 'pod_registry_full'
 
 /** A recipe's output can carry the pod's pairing offer, which would give control of its Orca. */
 export function withoutPairingOffer(text: string): string {
@@ -67,7 +68,7 @@ export type PodSessionReleaseRow = {
   reason?: string
 }
 
-export type PodSessionChat = { orcaSessionId: string; state: string }
+export type PodSessionChat = { orcaSessionId: string; state: string; workingMode?: string }
 
 export type PodSessionWorker = { dispatchId: string; state: string }
 
@@ -80,4 +81,12 @@ export type PodSessionRow = {
   state: PodSessionState
   chats: PodSessionChat[]
   workers: PodSessionWorker[]
+  /** The daemon's project id. */
+  repo?: string
+  /** Chats working now; a pod being prepared or one that does not say counts one. */
+  busy: number
+  /** The activator's queue woke it. */
+  queued?: true
+  /** Messages waiting for it: for a turn of the queue, or for room on the node. */
+  pending?: { since: number; count: number; reason: 'slot' | 'capacity' }
 }

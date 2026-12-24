@@ -19,7 +19,13 @@ async function openChats(deps: PodSessionDeps, environment: string): Promise<Pod
   // The list also carries the terminal agents of workers, which are never the pod's chat.
   return (list.agents ?? []).flatMap((agent) =>
     agent.kind === 'chat' && agent.orcaSessionId
-      ? [{ orcaSessionId: agent.orcaSessionId, state: agent.state ?? 'unknown' }]
+      ? [
+          {
+            orcaSessionId: agent.orcaSessionId,
+            state: agent.state ?? 'unknown',
+            ...(agent.workingMode ? { workingMode: agent.workingMode } : {})
+          }
+        ]
       : []
   )
 }

@@ -1,10 +1,12 @@
-import { agentSessionRefusalError } from '../../../../../shared/agent-session/failures/agent-session-wire-refusals'
+import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
+import { listPending } from '../../../pod-sessions/pod-pending-messages'
 import type { PodChatStart } from '../../../pod-sessions/pod-chat-starts'
 import { currentPodRoutes, routePodCall } from '../../../pod-sessions/pod-session-routes'
 import type { RpcContext, RpcRequest } from '../../core'
 import { structuredAgentSessionSubscriptionId } from '../structured-sessions/subscriptions/structured-agent-session-subscription-id'
 import { isPersonsNewChat } from './pod-chat-callers'
 import { streamFromPod } from './pod-chat-forwarding'
+import { queueForSleepingPod } from './pod-chat-queue'
 import { attached, page } from './pod-chat-preparing-view'
 import { podSessions } from './pod-sessions'
 
@@ -40,19 +42,20 @@ export function answerWakingChat(
     worktreeId: pod.anchorWorktreeId,
     fingerprint: '',
     createdAt: Date.now(),
-    queued: []
+    queued: listPending(getAppEnvironment().getPath('userData'))
+      .filter((held) => held.sessionId === sessionId && held.method === 'agentSession.send')
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: validated by the send params
+      .map((held) => held.params as PodChatStart['queued'][number])
   }
-  const wake = (): Promise<void> => podSessions(context.runtime).wake(pod.instanceId)
+  const wake = (): Promise<boolean> => podSessions(context.runtime).wake(pod.instanceId, true)
   const wakeBehind = (): void => {
     void wake().catch((error: unknown) => console.warn('[pod-sessions] pod not woken', error))
   }
   if (method === 'agentSession.send') {
+    // Kept before the wake, which delivers it.
+    const result = queueForSleepingPod(route, request, params, true)
     wakeBehind()
-    throw agentSessionRefusalError(
-      'agent_session_operation_invalid',
-      { reason: 'providerStarting' },
-      'The pod is waking up. Send the message again once the chat has loaded.'
-    )
+    return { handled: true, result }
   }
   if (method === 'agentSession.subscribe') {
     if (!emit) {

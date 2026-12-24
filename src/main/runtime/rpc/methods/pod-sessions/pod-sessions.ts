@@ -9,13 +9,19 @@ import {
 import {
   PodSessionListParams,
   PodSessionOpenParams,
-  PodSessionReleaseParams
+  PodSessionReleaseParams,
+  PodSessionWakeParams
 } from '../../../../../shared/rpc-contract/pod-sessions/pod-session-params'
 import { resolveAgentConversation } from '../../../agent-conversations/agent-conversation-address'
 import { AgentConversationRefusal } from '../../../agent-conversations/agent-conversation-refusal'
 import { createOrchestrationEnvironmentTransport } from '../../../../ipc/runtime-environments/requests/orchestration-environment-transport'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { withRemoteWorkerRows } from '../../../orchestration/federation/remote-owned/remote-owned-reads'
+import {
+  listPending,
+  nudgeActivator,
+  retryCapacity
+} from '../../../pod-sessions/pod-pending-messages'
 import { resumePodChats } from '../../../pod-sessions/pod-chat-handoff'
 import {
   onPodTerminalClosed,
@@ -29,6 +35,7 @@ import { PodSessionService } from '../../../pod-sessions/pod-session-service'
 import type { PodSessionDeps } from '../../../pod-sessions/pod-session-deps'
 import { OWNER_RPC_CALLER_SCOPE } from '../../callers/rpc-caller-scope'
 import { defineMethod, type RpcContext } from '../../core'
+import { watchPodTurns } from './pod-turn-watch'
 
 const WORKER_ROWS = 500
 
@@ -42,13 +49,27 @@ export function podSessions(runtime: OrcaRuntimeService): PodSessionService {
     const created = new PodSessionService(podSessionDeps(runtime))
     service = created
     services.set(runtime, service)
-    setPodTerminalWake((id) => created.wake(id))
+    // Only a person's terminal reaches a pod: the adapter refuses anyone else first.
+    setPodTerminalWake((id) => created.wake(id, true).then(() => undefined))
     onPodTerminalClosed((id) => {
       void created
         .shellClosed(id)
         .catch((error: unknown) => console.warn('[pod-sessions] release failed', id, error))
     })
-    resumePodChats(getAppEnvironment().getPath('userData'), service)
+    const userData = getAppEnvironment().getPath('userData')
+    resumePodChats(userData, service)
+    const pending = listPending(userData)
+    // A person's message never waits for the activator, also after a restart.
+    const people = pending.filter((held) => held.person && !held.capacity)
+    for (const id of new Set(people.map((held) => held.instanceId))) {
+      void created
+        .wake(id, true)
+        .catch((error: unknown) => console.warn('[pod-sessions] pod not woken', id, error))
+    }
+    if (pending.length > 0) {
+      nudgeActivator()
+    }
+    watchPodTurns()
   }
   return service
 }
@@ -69,7 +90,15 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
   const transport = createOrchestrationEnvironmentTransport()
   return {
     userDataPath,
-    shellsEnded: (instanceId) => podPtyProvider().forgetPod(instanceId),
+    shellsEnded: (instanceId) => {
+      podPtyProvider().forgetPod(instanceId)
+      // Room on the node: what waited for it is tried once more.
+      retryCapacity(userDataPath, (id) => {
+        void podSessions(runtime)
+          .wake(id, true)
+          .catch((error: unknown) => console.warn('[pod-sessions] pod not woken', id, error))
+      })
+    },
     showRepo: (selector) => runtime.showRepo(selector),
     resolveRecipe: (projectPath) => resolvePodRecipe(projectPath),
     environments: {
@@ -92,8 +121,8 @@ function podSessionDeps(runtime: OrcaRuntimeService): PodSessionDeps {
         }
       }
     },
-    call: async (environment, method, params, timeoutMs) => {
-      const response = await transport.call(environment, method, params, timeoutMs)
+    call: async (environment, method, params, timeoutMs, meta) => {
+      const response = await transport.call(environment, method, params, timeoutMs, meta)
       if (!response.ok) {
         const refused = new PodSessionError('pod_unreachable', response.error.message)
         refused.remoteCode = response.error.code
@@ -179,6 +208,13 @@ export const POD_SESSION_METHODS = [
     handler: async (params, context) => ({
       pods: await podSessionsFor(context).release(params.ticket)
     })
+  }),
+  defineMethod({
+    name: 'podSession.wake',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PodSessionWakeParams,
+    handler: async (params, context) => podSessionsFor(context).wakeFromQueue(params.environment)
   }),
   defineMethod({
     name: 'podSession.list',

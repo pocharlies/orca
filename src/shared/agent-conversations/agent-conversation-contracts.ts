@@ -20,6 +20,8 @@ export type AgentConversationRow = {
   title: string | null
   lastAssistantMessage: string | null
   updatedAt: number
+  /** `monitoring`: it works only because a background command runs. */
+  workingMode?: 'monitoring'
 }
 
 export type AgentListResult = {

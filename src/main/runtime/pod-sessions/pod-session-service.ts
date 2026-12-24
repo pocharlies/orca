@@ -10,9 +10,11 @@ import {
   PodSessionError,
   type PodSessionOpenResult,
   type PodSessionReleaseRow,
-  type PodSessionRow
+  type PodSessionRow,
+  type PodSessionState
 } from '../../../shared/remote-runtime/pod-sessions'
 import type { PodSessionOpenParams } from '../../../shared/rpc-contract/pod-sessions/pod-session-params'
+import { deliverPending, markCapacity } from './pod-pending-messages'
 import { discardPodChat, handOffPodChat, otherChats } from './pod-chat-handoff'
 import { podChatStart, savePodChatStart } from './pod-chat-starts'
 import { ensurePodChat } from './pod-session-chats'
@@ -43,6 +45,8 @@ export class PodSessionService {
   private readonly launches = new Map<string, string>()
   /** The last queued work of each pod that may suspend it. */
   private readonly releases = new Map<string, Promise<unknown>>()
+  /** Pods the activator's queue woke. */
+  private readonly byQueue = new Set<string>()
 
   constructor(readonly deps: PodSessionDeps) {}
 
@@ -172,22 +176,58 @@ export class PodSessionService {
   }
 
   list(ticket?: string): Promise<PodSessionRow[]> {
-    return podRows(this.deps, this.preparing, ticket)
+    return podRows(this.deps, this.preparing, this.byQueue, ticket)
   }
 
   private record(id: string): EphemeralVmRuntimeRecord | undefined {
     return podRecord(this.deps.userDataPath, id)
   }
 
-  /** Resumes a suspended pod before it is used; one being suspended is waited for first. */
-  wake(id: string): Promise<void> {
-    const record = this.record(id)
-    return this.releases.has(id) || (record && isDown(record))
-      ? this.queued(id, () => this.wakeNow(id))
-      : Promise.resolve()
+  asleep(id: string): boolean {
+    return this.releases.has(id) || isDown(this.record(id))
   }
 
+  /** The one door to a sleeping pod: a person opens it at once, waiting out a suspend; anyone
+   *  else gets `false` and waits for the activator. */
+  async wake(id: string, person: boolean): Promise<boolean> {
+    if (!this.asleep(id)) {
+      return true
+    }
+    if (person) {
+      this.byQueue.delete(id)
+      await this.queued(id, () => this.wakeNow(id))
+    }
+    return person
+  }
+
+  /** The activator's order: answers at once with the pod already counted as busy. */
+  wakeFromQueue(environment: string): { accepted: boolean; state: PodSessionState } {
+    const id = listEphemeralVmRuntimes(this.deps.userDataPath).find(
+      (record) => record.podWorkspace && podNameFor(record.id) === environment
+    )?.id
+    if (!id) {
+      return { accepted: false, state: 'unknown' }
+    }
+    const asleep = this.asleep(id)
+    if (asleep) {
+      this.byQueue.add(id)
+      this.preparing.add(id)
+    }
+    void this.queued(id, () => this.wakeNow(id))
+      .catch((error: unknown) => console.warn('[pod-sessions] pod not woken', id, error))
+      .finally(() => this.preparing.delete(id))
+    return { accepted: true, state: asleep ? 'preparing' : 'idle' }
+  }
+
+  /** Resumes the pod if it is down and hands it whatever waited for it. */
   private async wakeNow(id: string): Promise<void> {
+    await this.resumeIfDown(id)
+    await deliverPending(this.deps, id).catch((error: unknown) =>
+      console.warn('[pod-sessions] message still waiting', id, error)
+    )
+  }
+
+  private async resumeIfDown(id: string): Promise<void> {
     const record = this.record(id)
     if (!record || !isDown(record) || !record.repoPath) {
       return
@@ -199,6 +239,11 @@ export class PodSessionService {
     this.preparing.add(id)
     try {
       await resumePod(this.deps, id, record.repoPath, recipe)
+    } catch (error) {
+      if (error instanceof PodSessionError && error.code === 'pod_no_capacity') {
+        markCapacity(this.deps.userDataPath, id)
+      }
+      throw error
     } finally {
       this.preparing.delete(id)
     }

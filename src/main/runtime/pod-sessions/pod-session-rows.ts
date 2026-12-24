@@ -7,6 +7,7 @@ import {
   type PodSessionRow,
   type PodSessionState
 } from '../../../shared/remote-runtime/pod-sessions'
+import { pendingSummary } from './pod-pending-messages'
 import { keepPodChats } from './pod-session-anchor'
 import { runningPodContents } from './pod-session-chats'
 import { heldChat, isDown, podRecord, projectRootOf } from './pod-session-records'
@@ -16,6 +17,7 @@ import type { PodSessionDeps } from './pod-session-deps'
 export async function podRows(
   deps: PodSessionDeps,
   preparing: ReadonlySet<string>,
+  byQueue: ReadonlySet<string>,
   ticket?: string
 ): Promise<PodSessionRow[]> {
   const records = listEphemeralVmRuntimes(deps.userDataPath)
@@ -24,7 +26,7 @@ export async function podRows(
   for (const id of ids) {
     const match = POD_SESSION_INSTANCE_ID.exec(id)
     if (match && (!ticket || match[1] === ticket)) {
-      rows.push(podRow(deps, preparing.has(id), id, match[1], match[2]))
+      rows.push(podRow(deps, preparing.has(id), byQueue.has(id), id, match[1], match[2]))
     }
   }
   return (await Promise.all(rows)).filter((row) => row !== null)
@@ -33,6 +35,7 @@ export async function podRows(
 async function podRow(
   deps: PodSessionDeps,
   preparing: boolean,
+  woken: boolean,
   id: string,
   ticket: string,
   role: string
@@ -77,7 +80,15 @@ async function podRow(
   }
   const chats = contents?.chats ?? []
   const main = chats.find((chat) => chat.orcaSessionId === recorded) ?? chats[0]
+  const working = chats.filter(
+    (chat) => chat.state === 'working' && chat.workingMode !== 'monitoring'
+  ).length
+  const pending = pendingSummary(deps.userDataPath, id)
   return {
+    ...(record?.repoId ? { repo: record.repoId } : {}),
+    busy: state === 'preparing' ? Math.max(1, working) : state === 'unknown' ? 1 : working,
+    ...(woken && state !== 'suspended' ? { queued: true as const } : {}),
+    ...(pending ? { pending } : {}),
     ticket,
     role,
     environment: record?.recipeResult ? environment : null,
