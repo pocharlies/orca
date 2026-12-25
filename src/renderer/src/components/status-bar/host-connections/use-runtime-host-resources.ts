@@ -29,8 +29,8 @@ export function useRuntimeHostResources(
   const [state, setState] = useState<State>({ key: null, result: null })
   const pollRef = useRef<(manual: boolean) => void>(() => {})
 
-  // Why disabled: the cleanup clears `timer`, which the poll restarts after an update-required stop.
-  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
+  // Why disabled: false positive, the cleanup clears `timer`, which the poll also restarts.
+  // oxlint-disable-next-line react-doctor/effect-needs-cleanup
   useEffect(() => {
     if (sessionKey === null) {
       return
