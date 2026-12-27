@@ -10,10 +10,9 @@ import {
 import { SimulatorBootOwnership } from '../simulator-boot-ownership'
 import {
   execServeSimCommand,
-  parseServeSimCommandArgs,
+  serveSimExecArgs,
   resolveServeSimExecutable,
   serveSimKillArgs,
-  stripEmulatorTargetArgs,
   type ServeSimExecutable
 } from '../serve-sim-execution'
 import { waitForServeSimEndpointReady } from '../serve-sim-endpoint-readiness'
@@ -188,8 +187,7 @@ export class IosEmulatorBackend implements EmulatorBackend {
 
   async exec(deviceId: string, command: string): Promise<unknown> {
     const udid = await this.resolveDeviceId(deviceId)
-    const rawArgs = stripEmulatorTargetArgs(parseServeSimCommandArgs(command.trim()))
-    return this.execServeSim([...rawArgs, '-d', udid], { json: true })
+    return this.execServeSim([...serveSimExecArgs(command), '-d', udid], { json: true })
   }
 
   async accessibilityTree(_deviceId: string, axUrl?: string): Promise<unknown> {

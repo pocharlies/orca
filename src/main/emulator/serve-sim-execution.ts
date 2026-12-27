@@ -151,6 +151,18 @@ export function parseServeSimCommandArgs(input: string): string[] {
   return args
 }
 
+// A doubly quoted command or a repeated binary name makes serve-sim fail with "unknown option '-d'".
+export function serveSimExecArgs(command: string): string[] {
+  let args = parseServeSimCommandArgs(command.trim())
+  if (args.length === 1) {
+    args = parseServeSimCommandArgs(args[0])
+  }
+  const prefix = /^(orca(-ide|-dev)? emulator( exec)?|serve-sim|emulator) /.exec(
+    `${args.join(' ')} `
+  )
+  return stripEmulatorTargetArgs(args.slice(prefix ? prefix[0].trim().split(' ').length : 0))
+}
+
 export function stripEmulatorTargetArgs(args: string[]): string[] {
   const stripped: string[] = []
   for (let index = 0; index < args.length; index += 1) {
