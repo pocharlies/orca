@@ -124,7 +124,7 @@ export function serveSimKillArgs(udid: string): string[] {
   return [`--kill=${udid}`, '-q']
 }
 
-export function parseServeSimCommandArgs(input: string): string[] {
+function parseServeSimCommandArgs(input: string): string[] {
   const args: string[] = []
   let current = ''
   let inDouble = false
@@ -163,7 +163,7 @@ export function serveSimExecArgs(command: string): string[] {
   return stripEmulatorTargetArgs(args.slice(prefix ? prefix[0].trim().split(' ').length : 0))
 }
 
-export function stripEmulatorTargetArgs(args: string[]): string[] {
+function stripEmulatorTargetArgs(args: string[]): string[] {
   const stripped: string[] = []
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
