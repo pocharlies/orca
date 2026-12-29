@@ -78,6 +78,8 @@ type SimulatorTextInput = {
   /** Must resolve false when the layout cannot be read: it could be anything. */
   usHardwareKeyboard: () => Promise<boolean>
   typeKeys: () => Promise<unknown>
+  /** Resolves false, having sent nothing, when the on-screen keyboard cannot type the text. */
+  tapOnScreenKeys: () => Promise<boolean>
   pasteKeyCode: () => Promise<string>
 }
 
@@ -91,6 +93,9 @@ export function typeSimulatorText(input: SimulatorTextInput): Promise<void> {
 }
 
 async function typeSimulatorTextNow(input: SimulatorTextInput): Promise<void> {
+  if (!input.paste && (await input.tapOnScreenKeys())) {
+    return
+  }
   const plan = planEmulatorTextInput(input.text, {
     paste: input.paste,
     usKeys: input.paste ? false : await input.usHardwareKeyboard()

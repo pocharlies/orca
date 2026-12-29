@@ -33,7 +33,11 @@ export const EMULATOR_COMMAND_SPECS: CommandSpec[] = [
     summary: 'Type any text (Android without a stream: US ASCII)',
     usage: 'orca emulator type <text> [--device <id>] [--worktree <selector>] [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'text', 'device', 'emulator', 'worktree'],
-    positionalArgs: ['text']
+    positionalArgs: ['text'],
+    notes: [
+      'iOS: with the on-screen keyboard open, lowercase letters and spaces it shows are tapped on it (iOS may autocapitalize or autocorrect).',
+      'iOS: other text pastes (with an "Allow Paste" prompt) unless it is US ASCII on a U.S. hardware keyboard; both hide the on-screen keyboard.'
+    ]
   },
   {
     path: ['emulator', 'gesture'],
