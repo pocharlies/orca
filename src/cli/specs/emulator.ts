@@ -35,8 +35,8 @@ export const EMULATOR_COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: [...GLOBAL_FLAGS, 'text', 'device', 'emulator', 'worktree'],
     positionalArgs: ['text'],
     notes: [
-      'iOS: pastes (with an iOS "Allow Paste" prompt) unless the text is US ASCII and the simulator hardware keyboard is U.S.',
-      'iOS: neither route keeps the on-screen keyboard open. To type with it open, tap its keys with `tap` or `gesture`.'
+      'iOS: with the on-screen keyboard open, lowercase letters and spaces it shows are tapped on it (iOS may autocapitalize or autocorrect).',
+      'iOS: other text pastes (with an "Allow Paste" prompt) unless it is US ASCII on a U.S. hardware keyboard; both hide the on-screen keyboard.'
     ]
   },
   {

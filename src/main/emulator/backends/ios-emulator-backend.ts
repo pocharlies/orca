@@ -22,6 +22,7 @@ import {
 } from '../serve-sim-helper-processes'
 import type { EmulatorBridgeOptions } from '../emulator-bridge-types'
 import { sendEmulatorGestureSequence, type EmulatorGesturePoint } from '../emulator-gesture-sender'
+import { tapOnScreenKeys } from '../emulator-onscreen-keyboard'
 import { parseServeSimDetachedSession } from '../serve-sim-detached-session'
 import { requestServeSimAccessibilityTree } from '../serve-sim-accessibility-tree'
 import { hideNativeSimulatorApp } from '../simulator-app-visibility'
@@ -165,7 +166,8 @@ export class IosEmulatorBackend implements EmulatorBackend {
       // `--` keeps text such as "--help" from being read as a serve-sim option.
       usHardwareKeyboard: () => this.hardwareKeyboardSync.isUSHardwareKeyboard(udid),
       typeKeys: () => this.execServeSim(['type', '-d', udid, '--', text]),
-      pasteKeyCode: () => this.hardwareKeyboardSync.pasteKeyCode(udid)
+      pasteKeyCode: () => this.hardwareKeyboardSync.pasteKeyCode(udid),
+      tapOnScreenKeys: () => tapOnScreenKeys(this.helperWsUrl(udid), text)
     })
   }
 

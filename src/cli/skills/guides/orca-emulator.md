@@ -88,14 +88,12 @@ and retry.
   edge gesture: 0 none, 1 left, 2 top, 3 bottom, 4 right.
 - Prefer `tap` over `gesture` for a single tap. A separate gesture begin/end pair can be
   interpreted as a long press because of WebSocket overhead; `tap` sends the quick sequence.
-- `type` accepts any text, but on iOS it is not on-screen typing. US keyboard text on a U.S.
-  hardware layout is sent as hardware key events; anything else (including plain ASCII when a
-  keyboard such as `es_ES` is on `hw=Automatic`) goes through the simulator pasteboard and Cmd+V,
-  which needs an attached session, replaces the clipboard and can raise the iOS "Allow Paste" prompt
-  (answer it with `tap`). Trailing newlines are still Enter.
-- Both `type` routes hide the on-screen keyboard. When it must stay open, or the paste prompt is not
-  acceptable, tap its keys: one `tap` per key, or one `gesture` with a `begin`/`end` pair per key on
-  the same point (64 points, 32 keys, per call).
+- `type` on iOS taps the on-screen keyboard when it is open and shows every character (lowercase
+  letters and spaces), so it stays open and nothing is pasted; iOS may autocapitalize or autocorrect.
+- Other text (capitals, digits, punctuation, newlines, or no keyboard open) is sent as hardware key
+  events when it is US keyboard text on a U.S. hardware layout, else pasted through the simulator
+  pasteboard and Cmd+V, which replaces the clipboard and can raise the iOS "Allow Paste" prompt.
+  Both routes hide the on-screen keyboard; tap its keys with `tap` or `gesture` when it must stay.
 - While the pane has keyboard focus, Orca sets the simulator's hardware keyboard layout to the
   Mac's current layout and restores it when the helper stops.
 - The pane and the CLI share one stream and one helper, so closing the pane can stop the
