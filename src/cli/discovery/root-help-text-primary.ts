@@ -244,7 +244,7 @@ export const ROOT_HELP_TEXT_PRIMARY = [
   '  emulator gesture <json>   Send begin/move/end touch points',
   '  emulator button <name>    Hardware button (home, side_button, etc.)',
   '  emulator rotate <o>       Rotate device (portrait|landscape_left|...)',
-  '  emulator exec --command   Raw serve-sim subcommand passthrough (no "serve-sim" prefix)',
+  '  emulator exec --command   Raw serve-sim subcommand passthrough',
   '  emulator kill             Stop helper for device',
   '',
   'Browser Automation:',

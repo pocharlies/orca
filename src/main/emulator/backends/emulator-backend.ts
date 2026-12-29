@@ -71,7 +71,7 @@ export type EmulatorBackend = {
   tap(deviceId: string, x: number, y: number): Promise<void>
   // Android ignores the iOS gesture URL and uses its own device control channel.
   gesture(deviceId: string, points: EmulatorGesturePoint[], wsUrl: string | null): Promise<void>
-  // iOS pastes text a key press cannot make, or all of it with `paste`, through the helper's socket.
+  // iOS taps on-screen keys or pastes (always with `paste`) through the helper's socket.
   type(deviceId: string, text: string, paste?: boolean): Promise<void>
   /** Points the device's hardware keyboard at the host's layout; true when physical keys now match it. */
   syncHardwareKeyboardLayout?(deviceId: string): Promise<boolean>
